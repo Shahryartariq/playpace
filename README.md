@@ -29,7 +29,7 @@ The browser sends the link to `/api/playlist`, which reads the list with the You
 
 ## Stack
 
-- Next.js 16 (App Router), React 19, TypeScript in strict mode
+- Next.js 16 (App Router), React 19, TypeScript 7 in strict mode. ESLint can't use version 7 yet, so `typescript` in `package.json` points to version 6 and `tsc` comes from `@typescript/native`
 - Hand-written CSS with design tokens, light and dark themes, logical properties for RTL
 - Onest for Latin and Cyrillic; self-hosted Noto Nastaliq Urdu, Noto Sans Arabic and Noto Sans Devanagari, preloaded only on their language's pages
 - Vercel Runtime Cache (`@vercel/functions`), `next/og` for share images
