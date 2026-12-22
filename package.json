@@ -20,7 +20,7 @@
     "check": "npm run lint && npm run typecheck && npm test"
   },
   "dependencies": {
-    "@vercel/functions": "^3.12.1",
+    "@vercel/functions": "^4.0.5",
     "next": "16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
