@@ -141,10 +141,11 @@ export function downloadText(filename: string, text: string, type: string): void
 export function fileSlug(title: string, fallback = 'playlist'): string {
   const slug = title
     .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^\p{L}\p{N}]+/gu, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60)
-    .toLowerCase();
-  return slug || fallback;
+    // é becomes e. Other scripts keep their marks: without them Hindi, Japanese and Korean turn into other words.
+    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-');
+  // Cut by character, not by code unit, so rare characters aren't split in two.
+  return [...slug].slice(0, 60).join('').replace(/^-+|-+$/g, '') || fallback;
 }

@@ -119,6 +119,16 @@ describe('exports', () => {
     expect(fileSlug('دورة البرمجة')).toBe('دورة-البرمجة');
     expect(fileSlug('***')).toBe('playlist');
   });
+
+  it('keeps every script readable in file names', () => {
+    expect(fileSlug('Café Übung São')).toBe('cafe-ubung-sao');
+    expect(fileSlug('हिन्दी में सीखें')).toBe('हिन्दी-में-सीखें');
+    expect(fileSlug('ガイドブック')).toBe('ガイドブック');
+    expect(fileSlug('한국어 강의')).toBe('한국어-강의');
+    expect(fileSlug('Ёлка и йогурт')).toBe('ёлка-и-йогурт');
+    // Cutting a long name never splits a character in two.
+    expect([...fileSlug('𠮷'.repeat(80))].every((ch) => ch === '𠮷')).toBe(true);
+  });
 });
 
 describe('share', () => {
@@ -143,6 +153,14 @@ describe('share', () => {
       selection: { mode: 'all', from: 1, to: 0 },
       speed: 16,
     });
+  });
+
+  it('counts a list once, however often the address repeats it', () => {
+    const state = readShareQuery({ q: 'p:PLabcdefghijklmnop,h:mkbhd,p:PLabcdefghijklmnop' });
+    expect(state?.sources).toEqual([
+      { kind: 'playlist', id: 'PLabcdefghijklmnop' },
+      { kind: 'handle', handle: 'mkbhd' },
+    ]);
   });
 
   it('builds share links', () => {
