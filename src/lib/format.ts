@@ -35,8 +35,18 @@ export function durationParts(totalSeconds: number, withSeconds = true): Duratio
   return parts;
 }
 
+/**
+ * Making an Intl formatter costs far more than using one, and a long list needs thousands of numbers.
+ * There are only a few kinds, so each is made once per language.
+ */
+const numberFormatters = new Map<string, Intl.NumberFormat>();
+const pluralRules = new Map<string, Intl.PluralRules>();
+
 export function numberFormatter(tag: string, options: Intl.NumberFormatOptions = {}): Intl.NumberFormat {
-  return new Intl.NumberFormat(tag, options);
+  const key = `${tag} ${JSON.stringify(options)}`;
+  let formatter = numberFormatters.get(key);
+  if (!formatter) numberFormatters.set(key, (formatter = new Intl.NumberFormat(tag, options)));
+  return formatter;
 }
 
 /** "12h 4m 31s" in the page's language. Minutes and seconds are padded once hours are shown. */
@@ -83,7 +93,9 @@ export function plural(
   n: number,
   tag: string,
 ): string {
-  const rule = new Intl.PluralRules(tag).select(n) as keyof typeof forms;
+  let rules = pluralRules.get(tag);
+  if (!rules) pluralRules.set(tag, (rules = new Intl.PluralRules(tag)));
+  const rule = rules.select(n) as keyof typeof forms;
   const template = forms[rule] ?? forms.other;
   return fill(template, { n: formatInteger(n, tag) });
 }
