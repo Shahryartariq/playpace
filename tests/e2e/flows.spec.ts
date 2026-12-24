@@ -413,6 +413,28 @@ test.describe('layout', () => {
     expect(box.main).toBeGreaterThan(box.row * 0.45);
   });
 
+  test('the parts of a result sit where they belong', async ({ page }) => {
+    await page.goto('/');
+    await calculate(page, COURSE);
+    await row(page, 1).getByRole('checkbox').check();
+    await row(page, 5).getByRole('button', { name: 'Start here' }).click();
+    const seen = await page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      return {
+        progress: box('.watched-progress p'),
+        clear: box('.watched-progress .text-button'),
+        card: box('.list-card').width / box('.list-cards').width,
+        notCounted: getComputedStyle(document.querySelector('.video-row.is-outside')!).opacity,
+      };
+    });
+    // "Clear watched" is beside the progress, not on a row of its own.
+    expect(seen.clear.top).toBeLessThan(seen.progress.bottom);
+    // One list uses the whole row.
+    expect(seen.card).toBeCloseTo(1, 2);
+    // Videos that aren't counted are quieter but not faded.
+    expect(seen.notCounted).toBe('1');
+  });
+
   test('words stay whole on the smallest phones', async ({ page, isMobile }) => {
     test.skip(!isMobile, 'Phones only.');
     await page.setViewportSize({ width: 320, height: 740 });
