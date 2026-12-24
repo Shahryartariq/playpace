@@ -16,7 +16,8 @@ export function cleanUrl(value: string, origin: string): string {
     return '';
   }
   if (!/^https?:$/.test(url.protocol)) return '';
-  if (url.origin !== origin) return `${url.origin}/`;
+  // Compared by name, because Analytics leaves the port out of addresses.
+  if (url.hostname !== new URL(origin).hostname) return `${url.origin}/`;
   for (const key of [...url.searchParams.keys()]) if (!CAMPAIGN.test(key)) url.searchParams.delete(key);
   url.hash = '';
   return url.href;

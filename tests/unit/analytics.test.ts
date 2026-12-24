@@ -18,6 +18,10 @@ describe('cleanUrl', () => {
   });
 });
 
+it('knows its own address without the port, as Analytics writes it', () => {
+  expect(cleanUrl('http://localhost/es?q=x&utm_source=y', 'http://localhost:3000')).toBe('http://localhost/es?utm_source=y');
+});
+
 describe('cleanHit', () => {
   it('removes what was looked up from every field, and keeps the rest', () => {
     const hit = new URLSearchParams({
