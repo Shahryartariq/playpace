@@ -13,12 +13,15 @@ export interface LocalStore<T> {
 
 export function createLocalStore<T>(key: string, fallback: T, parse: (value: unknown) => T | null): LocalStore<T> {
   let memory: string | null = null;
+  /** True after a save failed: from then on the copy in memory is newer than the one in storage. */
+  let unsaved = false;
   let cache: { raw: string | null; value: T } | null = null;
   const listeners = new Set<() => void>();
 
   const getRaw = (): string | null => {
+    if (unsaved) return memory;
     try {
-      return window.localStorage.getItem(key) ?? memory;
+      return window.localStorage.getItem(key);
     } catch {
       return memory;
     }
@@ -44,8 +47,10 @@ export function createLocalStore<T>(key: string, fallback: T, parse: (value: unk
     memory = raw;
     try {
       window.localStorage.setItem(key, raw);
+      unsaved = false;
     } catch {
       // storage full or blocked: memory copy keeps this visit working
+      unsaved = true;
     }
     cache = null;
     listeners.forEach((l) => l());
@@ -54,7 +59,9 @@ export function createLocalStore<T>(key: string, fallback: T, parse: (value: unk
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
     const onStorage = (event: StorageEvent) => {
-      if (event.key === key) {
+      // A null key means another tab cleared everything.
+      if (event.key === key || event.key === null) {
+        unsaved = false;
         cache = null;
         listener();
       }
