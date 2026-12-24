@@ -10,8 +10,8 @@ export type UnsupportedReason = 'mix' | 'private_list' | 'custom_url' | 'unknown
 
 export interface ParsedInput {
   sources: Source[];
-  /** Pieces we couldn't use, with why. */
-  rejected: { text: string; reason: UnsupportedReason }[];
+  /** Pieces we couldn't use, with why. `video` is the one the link was opened on, for a Mix or a private list. */
+  rejected: { text: string; reason: UnsupportedReason; video?: Source }[];
   /** `index=` from a watch link that's inside a playlist (1-based), when there is exactly one source. */
   startIndex?: number;
   /** How many valid links were left out because only MAX_SOURCES are counted. */
