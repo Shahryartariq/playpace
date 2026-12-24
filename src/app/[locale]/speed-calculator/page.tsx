@@ -86,6 +86,7 @@ export default async function SpeedPage({ params }: PageProps<'/[locale]/speed-c
           t={dict.speedPage}
           fit={dict.fit}
           results={{ speedCol: dict.results.speedCol, timeCol: dict.results.timeCol, savedCol: dict.results.savedCol }}
+          errors={dict.errors}
           units={dict.units}
           tag={tag}
         />
