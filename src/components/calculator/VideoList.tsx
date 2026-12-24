@@ -1,6 +1,6 @@
 'use client';
 
-import { useDeferredValue, useMemo, useState } from 'react';
+import { memo, useDeferredValue, useMemo, useState } from 'react';
 import { atSpeed, inSelection, type Item, type Selection } from '@/lib/calc';
 import { fill } from '@/lib/format';
 import { watchedStore } from '@/lib/storage';
@@ -19,6 +19,18 @@ interface Props {
 }
 
 const PAGE = 100;
+
+type Order = 'list' | 'longest' | 'shortest';
+
+/** Longest or shortest first; videos without a length stay at the end, in list order. */
+function sortItems(items: Item[], order: Order): Item[] {
+  if (order === 'list') return items;
+  const sign = order === 'longest' ? -1 : 1;
+  return [...items].sort((a, b) => {
+    if (!a.d || !b.d) return a.d ? -1 : b.d ? 1 : a.n - b.n;
+    return sign * (a.d - b.d) || a.n - b.n;
+  });
+}
 
 function statusLabel(item: Item, ui: Ui): string | null {
   switch (item.s) {
@@ -44,9 +56,108 @@ function setWatched(ids: string[], on: boolean) {
   watchedStore.write([...current]);
 }
 
+interface RowProps {
+  ui: Ui;
+  f: Fmt;
+  item: Item;
+  speed: number;
+  /** Counted in the total. */
+  inside: boolean;
+  isWatched: boolean;
+  /** Counting starts at this video. */
+  isStart: boolean;
+  end: number | undefined;
+  onStartHere: (n: number) => void;
+}
+
+/** One video. Memoised: ticking one off, or typing in the search box, doesn't redraw the others. */
+const VideoRow = memo(function VideoRow({ ui, f, item, speed, inside, isWatched, isStart, end, onStartHere }: RowProps) {
+  const status = statusLabel(item, ui);
+  const titleId = `video-title-${item.n}`;
+  const className = ['video-row', !inside && 'is-outside', isWatched && 'is-watched', status && 'is-unavailable']
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <li className={className}>
+      <label className="video-row__check">
+        <input
+          type="checkbox"
+          checked={isWatched}
+          disabled={!!status}
+          onChange={(e) => setWatched([item.id], e.target.checked)}
+          aria-label={fill(ui.list.markWatched, { title: item.t })}
+        />
+      </label>
+      <span className="video-row__n">{f.int(item.n)}</span>
+      {status ? (
+        <span className="video-row__thumb video-row__thumb--empty" aria-hidden="true" />
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element -- YouTube's own thumbnail sizes.
+        <img
+          className="video-row__thumb"
+          src={`https://i.ytimg.com/vi/${item.id}/mqdefault.jpg`}
+          alt=""
+          width={96}
+          height={54}
+          loading="lazy"
+          decoding="async"
+        />
+      )}
+      <span className="video-row__main">
+        {status ? (
+          <span className="video-row__title" dir="auto">
+            {item.t}
+          </span>
+        ) : (
+          <a
+            id={titleId}
+            className="video-row__title"
+            dir="auto"
+            href={`https://www.youtube.com/watch?v=${item.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {item.t}
+          </a>
+        )}
+        {item.c || status ? (
+          <span className="video-row__meta">
+            {status ? <span className="badge">{status}</span> : item.c}
+          </span>
+        ) : null}
+      </span>
+      <span className="video-row__len" title={speed !== 1 ? f.dur(item.d) : undefined}>
+        {status ? '–' : f.clock(atSpeed(item.d, speed))}
+      </span>
+      <span className="video-row__end">
+        {end !== undefined ? (
+          <>
+            <span className="visually-hidden">{ui.list.doneBy} </span>
+            {f.dur(end, false)}
+          </>
+        ) : null}
+      </span>
+      <span className="video-row__action">
+        {!status ? (
+          <button
+            type="button"
+            className="text-button"
+            aria-pressed={isStart}
+            aria-describedby={titleId}
+            onClick={() => onStartHere(item.n)}
+          >
+            {ui.list.startHere}
+          </button>
+        ) : null}
+      </span>
+    </li>
+  );
+});
+
 export function VideoList({ ui, f, items, selection, watched, ends, speed, onStartHere }: Props) {
   const [query, setQuery] = useState('');
   const [hideWatched, setHideWatched] = useState(false);
+  const [order, setOrder] = useState<Order>('list');
   const [limit, setLimit] = useState(PAGE);
   const deferredQuery = useDeferredValue(query);
 
@@ -57,11 +168,21 @@ export function VideoList({ ui, f, items, selection, watched, ends, speed, onSta
     );
   }, [items, deferredQuery, hideWatched, watched, f.tag]);
 
-  const playable = items.filter((i) => !i.s && i.d > 0);
-  const watchedItems = playable.filter((i) => watched.has(i.id));
-  const watchedSeconds = watchedItems.reduce((s, i) => s + i.d, 0);
-  const totalSeconds = playable.reduce((s, i) => s + i.d, 0);
-  const shown = filtered.slice(0, limit);
+  const progress = useMemo(() => {
+    const ids: string[] = [];
+    let seconds = 0;
+    let total = 0;
+    for (const item of items) {
+      if (item.s || !item.d) continue;
+      total += item.d;
+      if (!watched.has(item.id)) continue;
+      ids.push(item.id);
+      seconds += item.d;
+    }
+    return { ids, seconds, total };
+  }, [items, watched]);
+  const sorted = useMemo(() => sortItems(filtered, order), [filtered, order]);
+  const shown = sorted.slice(0, limit);
 
   return (
     <section className="panel videos" aria-labelledby="videos-heading">
@@ -82,6 +203,20 @@ export function VideoList({ ui, f, items, selection, watched, ends, speed, onSta
               }}
             />
           </label>
+          <label className="sort">
+            <span>{ui.list.sortLabel}</span>
+            <select
+              value={order}
+              onChange={(e) => {
+                setOrder(e.target.value as Order);
+                setLimit(PAGE);
+              }}
+            >
+              <option value="list">{ui.list.sortList}</option>
+              <option value="longest">{ui.list.sortLongest}</option>
+              <option value="shortest">{ui.list.sortShortest}</option>
+            </select>
+          </label>
           <label className="check">
             <input type="checkbox" checked={hideWatched} onChange={(e) => setHideWatched(e.target.checked)} />
             <span>{ui.list.hideWatched}</span>
@@ -89,19 +224,19 @@ export function VideoList({ ui, f, items, selection, watched, ends, speed, onSta
         </div>
       </div>
 
-      {watchedItems.length ? (
+      {progress.ids.length ? (
         <div className="watched-progress">
           <p>
             {fill(ui.list.watchedProgress, {
-              count: f.int(watchedItems.length),
-              time: f.dur(watchedSeconds, false),
-              total: f.dur(totalSeconds, false),
+              count: f.int(progress.ids.length),
+              time: f.dur(progress.seconds, false),
+              total: f.dur(progress.total, false),
             })}
           </p>
-          <progress max={totalSeconds || 1} value={watchedSeconds} className="watched-progress__bar" aria-hidden="true" />
-          <button type="button" className="text-button" onClick={() => setWatched(watchedItems.map((i) => i.id), false)}>
+          <button type="button" className="text-button" onClick={() => setWatched(progress.ids, false)}>
             {ui.list.resetWatched}
           </button>
+          <progress max={progress.total || 1} value={progress.seconds} className="watched-progress__bar" aria-hidden="true" />
         </div>
       ) : null}
 
@@ -115,86 +250,23 @@ export function VideoList({ ui, f, items, selection, watched, ends, speed, onSta
       ) : null}
       {shown.length ? (
         <ol className="video-rows" role="list">
-          {shown.map((item) => {
-            const status = statusLabel(item, ui);
-            const isWatched = watched.has(item.id);
-            const inside = inSelection(item.n, selection);
-            const end = ends.get(item.n);
-            const className = ['video-row', !inside && 'is-outside', isWatched && 'is-watched', status && 'is-unavailable']
-              .filter(Boolean)
-              .join(' ');
-            return (
-              <li key={`${item.n}-${item.id}`} className={className}>
-                <label className="video-row__check">
-                  <input
-                    type="checkbox"
-                    checked={isWatched}
-                    disabled={!!status}
-                    onChange={(e) => setWatched([item.id], e.target.checked)}
-                    aria-label={fill(ui.list.markWatched, { title: item.t })}
-                  />
-                </label>
-                <span className="video-row__n">{f.int(item.n)}</span>
-                {status ? (
-                  <span className="video-row__thumb video-row__thumb--empty" aria-hidden="true" />
-                ) : (
-                  // eslint-disable-next-line @next/next/no-img-element -- YouTube's own thumbnail sizes.
-                  <img
-                    className="video-row__thumb"
-                    src={`https://i.ytimg.com/vi/${item.id}/mqdefault.jpg`}
-                    alt=""
-                    width={96}
-                    height={54}
-                    loading="lazy"
-                    decoding="async"
-                  />
-                )}
-                <span className="video-row__main">
-                  {status ? (
-                    <span className="video-row__title" dir="auto">
-                      {item.t}
-                    </span>
-                  ) : (
-                    <a
-                      className="video-row__title"
-                      dir="auto"
-                      href={`https://www.youtube.com/watch?v=${item.id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {item.t}
-                    </a>
-                  )}
-                  {item.c || status ? (
-                    <span className="video-row__meta">
-                      {status ? <span className="badge">{status}</span> : item.c}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="video-row__len" title={speed !== 1 ? f.dur(item.d) : undefined}>
-                  {status ? '–' : f.clock(atSpeed(item.d, speed))}
-                </span>
-                <span className="video-row__end">
-                  {end !== undefined ? (
-                    <>
-                      <span className="visually-hidden">{ui.list.doneBy} </span>
-                      {f.dur(end, false)}
-                    </>
-                  ) : null}
-                </span>
-                <span className="video-row__action">
-                  {!status && !(selection.mode === 'from' && selection.from === item.n) ? (
-                    <button type="button" className="text-button" onClick={() => onStartHere(item.n)}>
-                      {ui.list.startHere}
-                    </button>
-                  ) : null}
-                </span>
-              </li>
-            );
-          })}
+          {shown.map((item) => (
+            <VideoRow
+              key={`${item.n}-${item.id}`}
+              ui={ui}
+              f={f}
+              item={item}
+              speed={speed}
+              inside={inSelection(item.n, selection)}
+              isWatched={watched.has(item.id)}
+              isStart={selection.mode === 'from' && selection.from === item.n}
+              end={ends.get(item.n)}
+              onStartHere={onStartHere}
+            />
+          ))}
         </ol>
       ) : (
-        <p className="empty">{fill(ui.list.none, { q: query })}</p>
+        <p className="empty">{query.trim() ? fill(ui.list.none, { q: query }) : ui.list.allWatched}</p>
       )}
       {filtered.length > limit ? (
         <button type="button" className="button button--secondary videos__more" onClick={() => setLimit((l) => l + PAGE)}>
