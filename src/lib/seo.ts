@@ -94,8 +94,8 @@ export function websiteLd(inLanguage: string) {
 
 /** When each page's content last changed; shared by the sitemap and structured data. */
 export const PAGE_DATES: Record<string, { published: string; modified: string }> = {
-  '/': { published: '2026-11-05', modified: '2026-11-09' },
-  '/speed-calculator': { published: '2026-11-05', modified: '2026-11-09' },
+  '/': { published: '2026-11-05', modified: '2026-12-25' },
+  '/speed-calculator': { published: '2026-11-05', modified: '2026-12-25' },
   '/privacy': { published: '2026-11-05', modified: '2026-11-05' },
 };
 

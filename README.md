@@ -13,8 +13,8 @@
 - **Part of a list.** Count a range (videos 10 to 40) or everything from one video to the end. Links copied while watching (`&index=12`) start there automatically.
 - **Any speed.** Every common speed side by side with the time saved, plus any custom speed from 0.25× to 16×.
 - **A timeline strip** that draws every video as a block sized by its length and shrinks as you speed up, so the time saved is visible.
-- **Daily plan.** Pick minutes per day, skip weekends, see each day's videos and your finish date, or pick a deadline and get minutes per day. Export the plan as an `.ics` file for Google Calendar, Apple Calendar or Outlook.
-- **Watched list.** Tick videos as you go; the time left updates and the marks stay in your browser.
+- **Daily plan.** Pick minutes per day, skip weekends, see each day's videos and your finish date, or pick a deadline and use the daily time that really meets it. Export the plan as an `.ics` file for Google Calendar, Apple Calendar or Outlook.
+- **Watched list.** Tick videos as you go; the time left updates and the marks stay in your browser. Search the list, hide what you've watched, or sort it by length.
 - **Share and export.** Copy a link that reopens the current result, share buttons for WhatsApp, X, Facebook, Telegram, Reddit, LinkedIn and email, a preview image with the result's own numbers, and a CSV of every video.
 - **Recent lookups**, dark mode (follows your device or your choice) and a separate **video speed calculator** page.
 - **12 languages:** English, Spanish, Portuguese, French, German, Russian, Turkish, Indonesian, Hindi, Urdu, Arabic and Japanese, with right-to-left layout for Urdu and Arabic.
@@ -41,7 +41,7 @@ The browser sends the link to `/api/playlist`, which reads the list with the You
 - `sitemap.xml` (36 pages), `robots.txt`, web app manifest, JSON-LD (`WebSite`, `WebApplication`, `FAQPage`, `BreadcrumbList`)
 - Strict Content Security Policy with a fresh nonce per request, HSTS, `X-Frame-Options: DENY`, no `X-Powered-By`
 - WCAG 2.1 AA checked with axe in light and dark mode, keyboard-friendly, works with reduced motion
-- Lighthouse on a local production build: desktop 100 in all four categories; mobile performance 91 to 98, accessibility, best practices and SEO 100
+- Lighthouse on a local production build (mobile, December 2026): accessibility, best practices and SEO 100 on the home page, a result and the speed calculator, with no layout shift. The performance score depends on how busy the computer is, so check it on the live site with [PageSpeed Insights](https://pagespeed.web.dev/)
 
 ## Run it locally
 
@@ -61,8 +61,10 @@ Open http://localhost:3000. With `PLAYPACE_SAMPLE_DATA=1` the site serves built-
 |---|---|---|
 | `YOUTUBE_API_KEY` | Yes, in production | YouTube Data API v3 key, used only on the server |
 | `SITE_URL` | No | Public address for canonical links and the sitemap. Defaults to `https://getplaypace.vercel.app` |
-| `GA_MEASUREMENT_ID` | No | Google Analytics 4 ID (`G-…`). Analytics and its CSP entries load only when set |
+| `GA_MEASUREMENT_ID` | No | Google Analytics 4 ID (`G-…`). Analytics and its CSP entries load only when set, and never receive the lists people look up |
 | `GOOGLE_SITE_VERIFICATION` | No | Google Search Console verification code |
+| `BING_SITE_VERIFICATION` | No | Bing Webmaster Tools verification code |
+| `YANDEX_VERIFICATION` | No | Yandex Webmaster verification code |
 | `PLAYPACE_SAMPLE_DATA` | No | `1` serves sample playlists instead of calling YouTube |
 
 ### Getting a YouTube API key
@@ -77,12 +79,14 @@ The free quota is 10,000 units a day, which covers thousands of typical lookups 
 ## Tests
 
 ```bash
-npm run check      # ESLint, TypeScript, unit tests
+npm run check      # ESLint, TypeScript, unit and API tests
 npm run test:e2e   # builds the site and runs Playwright on desktop and mobile
 ```
 
-- **114 unit tests** (Vitest): link parsing for every YouTube URL shape, the YouTube client against a fake API (paging, order, private/deleted/live videos, the 5,000 limit, error mapping, stopping on the first failure, retries), the quota-based rate limit and shared lookups, totals, ranges, the day planner, formatting in several languages, CSV and calendar exports, share links, and a check that all 12 translations match the English keys and placeholders.
-- **85 end-to-end runs** (Playwright, 43 tests on desktop and mobile): every calculator feature, shared links, watched list persistence, downloads, error messages, theme, Urdu RTL, axe accessibility in light and dark mode, metadata and hreflang, sitemap, share images, redirects and 404s, CSP headers and nonces.
+- **190 unit and API tests** (Vitest): link parsing for every YouTube URL shape, the YouTube client against a fake API (paging, order, private/deleted/live videos, the 5,000 limit, error mapping, retries, requests that never answer), the quota-based rate limit and shared lookups, totals, ranges, the day planner and its deadlines, formatting in several languages, CSV and calendar exports, share links, browser storage that is full or blocked, what Google Analytics is allowed to see, both API routes, and a check that all 12 translations match the English keys and placeholders.
+- **204 browser runs** (Playwright, on desktop and mobile): every calculator feature, shared links, Back and refresh, offline and failed lookups, watched list, plans that meet a deadline, downloads, error messages, theme, Urdu RTL, small phones in all 12 languages, axe accessibility in light and dark mode, metadata and hreflang, sitemap, share images, redirects and 404s, CSP headers and nonces.
+
+Tests never use the real YouTube or Google Analytics. To run them in an installed Chrome instead of Playwright's own browser, set `PW_CHROME=1`; `E2E_PORT` picks another port.
 
 ## Project structure
 
@@ -95,12 +99,14 @@ src/
   i18n/                locale config and 12 dictionaries
   lib/                 parsing, maths, formatting, exports, sharing, YouTube client, cache
   proxy.ts             language routing and per-request CSP nonce
-tests/unit, tests/e2e
+  lib/analytics.ts     removes what people look up before Google Analytics sees an address
+tests/unit, tests/integration, tests/e2e
+AUDIT.md               findings of the last full audit and what was done about each
 ```
 
 ## Privacy
 
-No accounts and no tracking of what you look up. Public list details are cached for up to two hours; your theme, recent lookups and watched marks stay in your browser. Playpace uses YouTube API Services; see the [YouTube Terms of Service](https://www.youtube.com/t/terms) and [Google Privacy Policy](https://policies.google.com/privacy). Playpace isn't affiliated with or endorsed by YouTube or Google.
+No accounts and no tracking of what you look up: if Google Analytics is on, the playlist part of every address is removed in your browser before anything is sent. Public list details are cached for up to two hours; your theme, recent lookups and watched marks stay in your browser. Playpace uses YouTube API Services; see the [YouTube Terms of Service](https://www.youtube.com/t/terms) and [Google Privacy Policy](https://policies.google.com/privacy). Playpace isn't affiliated with or endorsed by YouTube or Google.
 
 ## License
 
