@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { localePath, type Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/types';
+import { Dropdown } from './Dropdown';
 import { LocaleList, NavLink } from './LocaleLinks';
 import { LogoMark } from './Logo';
 import { ThemeToggle } from './ThemeToggle';
@@ -23,7 +24,7 @@ export function SiteHeader({ locale, dict, path }: Props) {
           <NavLink locale={locale} path="/speed-calculator" className="site-nav__link">
             {dict.nav.speedCalculator}
           </NavLink>
-          <details className="lang-menu">
+          <Dropdown className="lang-menu">
             <summary className="icon-button" aria-label={`${dict.nav.language} ${locale.toUpperCase()}`} title={dict.nav.language}>
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path
@@ -40,7 +41,7 @@ export function SiteHeader({ locale, dict, path }: Props) {
             <ul className="lang-menu__list" role="list">
               <LocaleList current={locale} fallbackPath={path} itemClassName="lang-menu__item" />
             </ul>
-          </details>
+          </Dropdown>
           <ThemeToggle
             labels={{
               theme: dict.nav.theme,
