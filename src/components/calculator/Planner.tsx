@@ -1,7 +1,16 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { countStudyDays, minutesPerDayFor, planDays, type Item, type PlanDay } from '@/lib/calc';
+import {
+  countStudyDays,
+  MAX_MINUTES_PER_DAY,
+  MAX_PLAN_DAYS,
+  minutesToFinishBy,
+  planDays,
+  planLength,
+  type Item,
+  type PlanDay,
+} from '@/lib/calc';
 import { buildIcs, downloadText, fileSlug } from '@/lib/exporters';
 import { fill } from '@/lib/format';
 import type { Ui } from './types';
@@ -76,15 +85,27 @@ export function Planner({ ui, f, items, speed, title }: Props) {
   const [deadline, setDeadline] = useState('');
   const [showAll, setShowAll] = useState(false);
 
-  const startDate = parseDate(start) ?? new Date();
+  const tooLong = useMemo(() => planLength(items, minutes, speed) > MAX_PLAN_DAYS, [items, minutes, speed]);
   const days = useMemo(
-    () => planDays(items, { minutesPerDay: minutes, speed, start: parseDate(start) ?? new Date(), weekdaysOnly: weekdays }),
-    [items, minutes, speed, start, weekdays],
+    () =>
+      tooLong
+        ? []
+        : planDays(items, { minutesPerDay: minutes, speed, start: parseDate(start) ?? new Date(), weekdaysOnly: weekdays }),
+    [items, minutes, speed, start, tooLong, weekdays],
   );
-  const totalSeconds = items.reduce((s, v) => s + v.d, 0);
   const order = useMemo(() => new Map(items.map((item, i) => [item.n, i])), [items]);
-  const deadlineDate = parseDate(deadline);
-  const studyDays = deadlineDate ? countStudyDays(startDate, deadlineDate, weekdays) : 0;
+  /** What the deadline asks for: the days there are, and the time a day that really meets it. */
+  const target = useMemo(() => {
+    const date = parseDate(deadline);
+    if (!date) return null;
+    const studyDays = countStudyDays(parseDate(start) ?? new Date(), date, weekdays);
+    return { date, studyDays, minutes: minutesToFinishBy(items, speed, studyDays) };
+  }, [deadline, items, speed, start, weekdays]);
+
+  const pickMinutes = (value: number) => {
+    setMinutes(value);
+    setCustom((PRESETS as readonly number[]).includes(value) ? '' : String(value));
+  };
 
   if (!items.length) return null;
   const last = days.at(-1);
@@ -121,10 +142,7 @@ export function Planner({ ui, f, items, speed, title }: Props) {
                 type="radio"
                 name="per-day"
                 checked={!custom && minutes === m}
-                onChange={() => {
-                  setMinutes(m);
-                  setCustom('');
-                }}
+                onChange={() => pickMinutes(m)}
               />
               <span>{f.dur(m * 60, false)}</span>
             </label>
@@ -134,7 +152,7 @@ export function Planner({ ui, f, items, speed, title }: Props) {
               type="number"
               inputMode="numeric"
               min={1}
-              max={1440}
+              max={MAX_MINUTES_PER_DAY}
               className="number-input"
               placeholder={ui.planner.customMinutes}
               aria-label={ui.planner.customMinutes}
@@ -142,8 +160,10 @@ export function Planner({ ui, f, items, speed, title }: Props) {
               onChange={(e) => {
                 setCustom(e.target.value);
                 const n = Number.parseInt(e.target.value, 10);
-                if (n > 0) setMinutes(Math.min(1440, n));
+                if (n > 0) setMinutes(Math.min(MAX_MINUTES_PER_DAY, n));
               }}
+              // An emptied box would leave no time selected, so show the one in use again.
+              onBlur={() => pickMinutes(minutes)}
             />
           </label>
         </div>
@@ -170,17 +190,22 @@ export function Planner({ ui, f, items, speed, title }: Props) {
             {fill(ui.planner.finish, { days: f.count(ui.plurals.days, days.length), date: f.dateLong(last.date) })}
           </p>
         ) : null}
-        {deadlineDate ? (
+        {tooLong ? <p className="planner__answer">{ui.planner.tooLong}</p> : null}
+        {target ? (
           <p className="planner__answer planner__answer--deadline">
-            {studyDays > 0
-              ? fill(ui.planner.deadlineResult, {
-                  time: f.dur(minutesPerDayFor(totalSeconds, speed, studyDays) * 60, false),
-                  date: f.dateLong(deadlineDate),
-                })
-              : ui.planner.deadlinePast}
+            {target.studyDays < 1
+              ? ui.planner.deadlinePast
+              : target.minutes === null
+                ? ui.planner.deadlineImpossible
+                : fill(ui.planner.deadlineResult, { time: f.dur(target.minutes * 60, false), date: f.dateLong(target.date) })}
           </p>
         ) : null}
       </div>
+      {target?.minutes && target.minutes !== minutes ? (
+        <button type="button" className="button button--secondary" onClick={() => pickMinutes(target.minutes!)}>
+          {fill(ui.planner.deadlineApply, { time: f.dur(target.minutes * 60, false) })}
+        </button>
+      ) : null}
 
       <ol className="plan-days" role="list">
         {shown.map((day) => (
@@ -200,19 +225,21 @@ export function Planner({ ui, f, items, speed, title }: Props) {
         </button>
       ) : null}
 
-      <button type="button" className="button button--secondary" onClick={exportCalendar}>
-        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm7 7v5m-2.5-2.5h5"
-          />
-        </svg>
-        {ui.planner.addCalendar}
-      </button>
+      {last ? (
+        <button type="button" className="button button--secondary" onClick={exportCalendar}>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm7 7v5m-2.5-2.5h5"
+            />
+          </svg>
+          {ui.planner.addCalendar}
+        </button>
+      ) : null}
     </section>
   );
 }

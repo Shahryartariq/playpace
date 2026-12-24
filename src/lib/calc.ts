@@ -140,6 +140,12 @@ export interface PlanOptions {
 
 /** Ten years of days is plenty for any real plan and keeps the work bounded. */
 export const MAX_PLAN_DAYS = 3650;
+export const MAX_MINUTES_PER_DAY = 24 * 60;
+
+/** Whole seconds of video a day at a speed. Whole numbers, so splitting a video never leaves a rounding error behind. */
+function dailyBudget(minutesPerDay: number, speed: number): number {
+  return Math.max(1, Math.floor(Math.max(1, minutesPerDay) * 60 * clampSpeed(speed) + 1e-6));
+}
 
 function nextStudyDay(date: Date, weekdaysOnly: boolean): Date {
   const d = new Date(date);
@@ -159,7 +165,7 @@ function addDays(date: Date, days: number): Date {
  */
 export function planDays(items: Item[], opts: PlanOptions): PlanDay[] {
   const speed = clampSpeed(opts.speed);
-  const budget = Math.max(1, opts.minutesPerDay) * 60 * speed; // seconds of video per day
+  const budget = dailyBudget(opts.minutesPerDay, speed);
   const weekdaysOnly = !!opts.weekdaysOnly;
   const days: PlanDay[] = [];
   let date = nextStudyDay(opts.start, weekdaysOnly);
@@ -198,20 +204,51 @@ export function planDays(items: Item[], opts: PlanOptions): PlanDay[] {
   return days;
 }
 
-/** Minutes a day needed to finish `seconds` of video at `speed` in `days` days. */
-export function minutesPerDayFor(seconds: number, speed: number, days: number): number {
-  if (days <= 0) return 0;
-  return atSpeed(seconds, speed) / 60 / days;
+/** How many days `planDays` needs, without its ten-year limit. One step per video, however long the plan is. */
+export function planLength(items: Item[], minutesPerDay: number, speed: number): number {
+  const budget = dailyBudget(minutesPerDay, speed);
+  let days = 0;
+  let used = 0;
+  for (const { d: length } of items) {
+    if (length <= 0) continue;
+    if (used > 0 && used + length <= budget) {
+      used += length;
+      continue;
+    }
+    // Starts a new day, and fills as many as it needs.
+    days += Math.ceil(length / budget);
+    used = length % budget || budget;
+  }
+  return days;
+}
+
+/**
+ * The fewest whole minutes a day that finish the videos in `studyDays` days, or null when a whole day
+ * of watching isn't enough. More time a day never makes a plan longer, so a binary search finds it.
+ */
+export function minutesToFinishBy(items: Item[], speed: number, studyDays: number): number | null {
+  if (studyDays < 1 || planLength(items, MAX_MINUTES_PER_DAY, speed) > studyDays) return null;
+  let lo = 1;
+  let hi = MAX_MINUTES_PER_DAY;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (planLength(items, mid, speed) <= studyDays) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
 }
 
 /** Study days between two dates, inclusive of both, optionally weekdays only. */
 export function countStudyDays(from: Date, to: Date, weekdaysOnly: boolean): number {
-  const a = new Date(from.getFullYear(), from.getMonth(), from.getDate());
-  const b = new Date(to.getFullYear(), to.getMonth(), to.getDate());
-  if (b < a) return 0;
-  let count = 0;
-  for (let d = a; d <= b && count < MAX_PLAN_DAYS; d = addDays(d, 1)) {
-    if (!weekdaysOnly || (d.getDay() !== 0 && d.getDay() !== 6)) count += 1;
+  // UTC dates, so a day with a clock change still counts as one day.
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000;
+  const total = day(to) - day(from) + 1;
+  if (total <= 0) return 0;
+  if (!weekdaysOnly) return total;
+  let count = Math.floor(total / 7) * 5;
+  for (let i = 0; i < total % 7; i++) {
+    const weekday = (from.getDay() + i) % 7;
+    if (weekday !== 0 && weekday !== 6) count += 1;
   }
   return count;
 }
