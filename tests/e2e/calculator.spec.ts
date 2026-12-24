@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
-import { calculate, COURSE, LONG, MUSIC, watchConsole } from './helpers';
+import { calculate, COURSE, expect, LONG, MUSIC, test, watchConsole } from './helpers';
 
 test.describe('calculator', () => {
   test('adds up a playlist and leaves out private, deleted and live videos', async ({ page }) => {
@@ -302,9 +301,12 @@ test('the results page reads well on any screen', async ({ page, isMobile }) => 
   await calculate(page, COURSE);
 
   // The planner's deadline sits next to the start date, before the list of days.
-  const deadline = page.locator('.planner').getByLabel('Or finish by');
-  const firstDay = page.locator('.plan-day').first();
-  expect((await deadline.boundingBox())!.y).toBeLessThan((await firstDay.boundingBox())!.y);
+  // Both are measured at the same moment, because the page is still scrolling to the results.
+  const tops = await page.locator('.planner').evaluate((el) => ({
+    deadline: el.querySelectorAll('input[type=date]')[1]!.getBoundingClientRect().top,
+    firstDay: el.querySelector('.plan-day')!.getBoundingClientRect().top,
+  }));
+  expect(tops.deadline).toBeLessThan(tops.firstDay);
 
   // "How much time do you have?" sits with the speed table.
   await expect(page.locator('.results__col .time-fit')).toHaveCount(1);
