@@ -444,15 +444,22 @@ test.describe('layout', () => {
         els.flatMap((el) => {
           const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode() as Text;
           return [...node.data.matchAll(/\p{L}+/gu)].flatMap((word) => {
-            const range = document.createRange();
-            range.setStart(node, word.index);
-            range.setEnd(node, word.index + word[0].length);
-            return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1 ? [word[0]] : [];
+            const lines = [...word[0]].map((_, i) => {
+              const range = document.createRange();
+              range.setStart(node, word.index + i);
+              range.setEnd(node, word.index + i + 1);
+              // A letter after a soft hyphen also counts the hyphen drawn on the line above, so take the last box.
+              return Math.round([...range.getClientRects()].at(-1)!.top);
+            });
+            return new Set(lines).size > 1 ? [word[0]] : [];
           });
         }),
       );
     await page.goto('/de/speed-calculator');
     expect(await cut('h1')).toEqual([]);
+    // Without its soft hyphen the word is cut, so this really measures it.
+    await page.locator('h1').evaluate((h) => (h.textContent = h.textContent!.replace('\u00ad', '')));
+    expect(await cut('h1')).toEqual(['Geschwindigkeitsrechner']);
     for (const locale of ['ru', 'de', 'es', 'id']) {
       await page.goto(`/${locale}?q=p%3APLplaypaceSampleCourse01`);
       await expect(page.locator('.plan-day').first()).toBeVisible();

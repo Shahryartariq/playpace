@@ -490,7 +490,7 @@ html[lang='de'] .hero__title {
   hyphens: auto;
   hyphenate-limit-chars: 14 6 6;
 }
-/* Not every browser can hyphenate, so on the smallest phones the word has to fit whole. */
+/* On the smallest phones "Geschwindigkeits-" has to fit on a line. */
 @media (max-width: 359px) {
   html[lang='de'] .hero__title {
     font-size: 1.85rem;
