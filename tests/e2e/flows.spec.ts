@@ -320,6 +320,12 @@ test('a page that breaks says so in the page language and can be tried again', a
   await expect(page.locator('#links')).toBeVisible();
 });
 
+test('test runs are never counted as visits', async ({ request }) => {
+  const csp = (await request.get('/')).headers()['content-security-policy'];
+  expect(csp).toContain("script-src 'self'");
+  expect(csp).not.toContain('google');
+});
+
 test('typing in the links box does not redraw the results', async ({ page }) => {
   await page.goto('/');
   await calculate(page, COURSE);
@@ -405,6 +411,36 @@ test.describe('layout', () => {
       .first()
       .evaluate((el) => ({ row: el.getBoundingClientRect().width, main: el.querySelector('.video-row__main')!.getBoundingClientRect().width }));
     expect(box.main).toBeGreaterThan(box.row * 0.45);
+  });
+
+  test('words stay whole on the smallest phones', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'Phones only.');
+    await page.setViewportSize({ width: 320, height: 740 });
+    /** Words drawn on more than one line, which means they were cut. */
+    const cut = (selector: string) =>
+      page.locator(selector).evaluateAll((els) =>
+        els.flatMap((el) => {
+          const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode() as Text;
+          return [...node.data.matchAll(/\p{L}+/gu)].flatMap((word) => {
+            const range = document.createRange();
+            range.setStart(node, word.index);
+            range.setEnd(node, word.index + word[0].length);
+            return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1 ? [word[0]] : [];
+          });
+        }),
+      );
+    await page.goto('/de/speed-calculator');
+    expect(await cut('h1')).toEqual([]);
+    for (const locale of ['ru', 'de', 'es', 'id']) {
+      await page.goto(`/${locale}?q=p%3APLplaypaceSampleCourse01`);
+      await expect(page.locator('.plan-day').first()).toBeVisible();
+      expect(await cut('.plan-day__what'), locale).toEqual([]);
+    }
+  });
+
+  test('a Russian date does not end the sentence twice', async ({ page }) => {
+    await page.goto('/ru?q=p%3APLplaypaceSampleCourse01');
+    await expect(page.locator('.planner__answer').first()).toHaveText(/ г\.$/);
   });
 
   test('English titles line up with the rest of the row in Urdu', async ({ page }) => {

@@ -29,7 +29,8 @@ export function useFormat(ui: Ui, tag: string): Fmt {
       int: (n) => formatInteger(n, tag),
       count: (forms, n) => plural(forms, n, tag),
       date: (d) => short.format(d),
-      dateLong: (d) => long.format(d),
+      // Russian dates end in "г."; the sentences they close bring their own full stop.
+      dateLong: (d) => long.format(d).replace(/\.$/, ''),
     };
   }, [ui.units, tag]);
 }

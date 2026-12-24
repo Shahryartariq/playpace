@@ -119,7 +119,7 @@ const fr: Dictionary = {
     startDate: 'Commencer le',
     finish: 'Soit {days}. Vous terminerez le {date}.',
     deadlineLabel: 'Ou terminer avant le',
-    deadlineResult: 'Regardez {time} par jour pour terminer avant le {date}.',
+    deadlineResult: 'Regardez {time} par jour pour terminer au plus tard le {date}.',
     deadlinePast: 'Choisissez une date postérieure à votre date de début.',
     deadlineApply: 'Planifier {time} par jour',
     deadlineImpossible: 'Même en regardant toute la journée, ce n’est pas assez. Choisissez une date plus éloignée ou une vitesse plus élevée.',

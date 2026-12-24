@@ -490,6 +490,12 @@ html[lang='de'] .hero__title {
   hyphens: auto;
   hyphenate-limit-chars: 14 6 6;
 }
+/* Not every browser can hyphenate, so on the smallest phones the word has to fit whole. */
+@media (max-width: 359px) {
+  html[lang='de'] .hero__title {
+    font-size: 1.85rem;
+  }
+}
 html:is([lang='hi'], [lang='ja']) .hero__title {
   letter-spacing: 0;
   max-width: 22ch;
@@ -938,13 +944,12 @@ progress::-moz-progress-bar {
   list-style: none;
 }
 .recent__list > li {
+  /* Never wider than the form, so a long title can't push the form off the screen on phones. */
   min-width: 0;
-  max-width: 100%;
+  max-width: min(340px, 100%);
 }
 .recent__item {
-  /* Never wider than the form, so a long title can't push the form off the screen on phones. */
-  max-width: min(340px, 100%);
-  min-width: 0;
+  max-width: 100%;
 }
 .recent__name {
   min-width: 0;
@@ -1360,6 +1365,12 @@ html:is([lang='ur'], [lang='ar']) .big-time {
   padding: 9px 0;
   border-bottom: 1px solid var(--line);
   font-size: 0.95rem;
+}
+/* Room for the longest word of "Videos 5–12" in every language. */
+@media (max-width: 480px) {
+  .plan-day {
+    grid-template-columns: 6.4em minmax(0, 1fr) auto;
+  }
 }
 .plan-day__name {
   display: grid;
