@@ -1,6 +1,7 @@
 'use client';
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   clampSpeed,
   combine,
@@ -17,6 +18,7 @@ import { historyStore, watchedStore, type HistoryEntry } from '@/lib/storage';
 import { estimateSeconds } from '@/lib/youtube/client';
 import { MAX_SOURCES, parseInput, sourceToken } from '@/lib/youtube/parse-input';
 import type { ErrorCode, ListData, Source, StreamEvent } from '@/lib/youtube/types';
+import { LazyResults, preloadResults } from './LazyResults';
 import type { Ui } from './types';
 import { useFormat } from './useFormat';
 
@@ -24,15 +26,19 @@ interface Props {
   ui: Ui;
   tag: string;
   examples: Example[];
-  /** Calculation encoded in the page address (?q=…), read on the server so the first render matches. */
+}
+
+interface FormProps extends Props {
+  /** Calculation encoded in the page address (?q=…). */
   initial: ShareState | null;
+  /** Puts a finished calculation in the page address. */
+  onAddress: (query: string) => void;
 }
 
 type Status = 'idle' | 'loading' | 'done' | 'error';
 
-/** The results panels are only needed after a lookup, so their code loads then (started as soon as a lookup starts). */
-const loadResults = () => import('./Results');
-const Results = lazy(() => loadResults().then((m) => ({ default: m.Results })));
+/** Where "From video N" came from, when the person didn't type it. */
+type StartOrigin = 'link' | 'row' | null;
 
 interface Progress {
   list: number;
@@ -92,7 +98,42 @@ async function streamList(
 
 const DEFAULT_SPEED = 1;
 
-export function Calculator({ ui, tag, examples, initial }: Props) {
+const isPresetSpeed = (speed: number) => (SPEED_PRESETS as readonly number[]).includes(speed);
+
+const sameSources = (a: Source[], b: Source[]) => a.map(sourceToken).join() === b.map(sourceToken).join();
+
+/** The address's query in one spelling, so "q=p:X" and "q=p%3AX" compare as equal. */
+const currentQuery = () => new URLSearchParams(window.location.search).toString();
+
+/**
+ * Keeps the calculator and the page address in step. The form writes each result into the address;
+ * when the address changes for any other reason (Back, the logo, a link), a new form opens for it.
+ */
+export function Calculator(props: Props) {
+  const params = useSearchParams();
+  const [session, setSession] = useState(() => ({ id: 0, query: params.toString() }));
+  /** The query this calculator last put in the address, or was opened with. */
+  const known = useRef(session.query);
+
+  useEffect(() => {
+    const query = currentQuery();
+    if (query === known.current) return;
+    known.current = query;
+    setSession((s) => ({ id: s.id + 1, query }));
+  }, [params]);
+
+  const onAddress = useCallback((query: string) => {
+    if (query === currentQuery()) return;
+    known.current = query;
+    // Not history.state: Next ignores changes that carry its own state, and useSearchParams would go stale.
+    window.history.replaceState(null, '', `${window.location.pathname}?${query}${window.location.hash}`);
+  }, []);
+
+  const initial = useMemo(() => readShareQuery(new URLSearchParams(session.query)), [session.query]);
+  return <CalculatorForm key={session.id} {...props} initial={initial} onAddress={onAddress} />;
+}
+
+function CalculatorForm({ ui, tag, examples, initial, onAddress }: FormProps) {
   const f = useFormat(ui, tag);
   const [input, setInput] = useState(() => initial?.sources.map(sourceToLink).join('\n') ?? '');
   const [mode, setMode] = useState<Mode>(initial?.selection.mode ?? 'all');
@@ -100,7 +141,7 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
   const [to, setTo] = useState(initial?.selection.to ? String(initial.selection.to) : '');
   const [speed, setSpeed] = useState<number>(initial?.speed ?? DEFAULT_SPEED);
   const [customSpeed, setCustomSpeed] = useState(() =>
-    initial && !(SPEED_PRESETS as readonly number[]).includes(initial.speed) ? String(initial.speed) : '',
+    initial && !isPresetSpeed(initial.speed) ? String(initial.speed) : '',
   );
   const [status, setStatus] = useState<Status>(initial ? 'loading' : 'idle');
   const [error, setError] = useState<string | null>(null);
@@ -109,10 +150,11 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
   const [lists, setLists] = useState<ListData[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
 
+  /** Counts finished lookups; the results move into view each time it changes. */
+  const [run, setRun] = useState(0);
+
   const abortRef = useRef<AbortController | null>(null);
-  /** True while "From video N" was set by a link's &index= rather than chosen by the person. */
-  const autoFrom = useRef(false);
-  const resultsRef = useRef<HTMLHeadingElement | null>(null);
+  const startOrigin = useRef<StartOrigin>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const watchedIds = useSyncExternalStore(watchedStore.subscribe, watchedStore.read, watchedStore.server);
@@ -135,7 +177,7 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
   );
 
   const calculate = useCallback(
-    async (text: string, preset?: Partial<ShareState>) => {
+    async (text: string, scope: 'keep' | 'whole' | 'shared' = 'keep') => {
       // A new request replaces whatever is running, including when the new input turns out to be invalid.
       abortRef.current?.abort();
       const parsed = parseInput(text);
@@ -145,28 +187,27 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
         setError(ui.errors.empty);
         return;
       }
-      void loadResults();
       if (!parsed.sources.length) {
         const reason = parsed.rejected[0]?.reason;
         setStatus('error');
         setError(reason && reason !== 'unknown' ? ui.errors[reason] : ui.errors.noValid);
         return;
       }
+      preloadResults();
       for (const r of parsed.rejected) {
         pending.push(r.reason === 'unknown' ? fill(ui.errors.unknown, { text: r.text }) : ui.errors[r.reason]);
       }
       if (parsed.dropped) pending.push(fill(ui.errors.tooMany, { n: f.int(MAX_SOURCES) }));
-      if (parsed.startIndex && !preset?.selection) {
-        setMode('from');
-        setFrom(String(parsed.startIndex));
-        autoFrom.current = true;
-        pending.push(fill(ui.form.startIndexNote, { n: f.int(parsed.startIndex) }));
-      } else if (autoFrom.current && !preset?.selection) {
-        // "From video N" came from the previous link's &index=, not from the person: don't carry it over.
-        setMode('all');
-        setFrom('1');
-        autoFrom.current = false;
+      // The start position to switch to once the lookup succeeds; a failed one leaves the last result alone.
+      let startAt: number | null = null;
+      if (scope === 'keep' && parsed.startIndex) {
+        startAt = parsed.startIndex;
+        pending.push(fill(ui.form.startIndexNote, { n: f.int(startAt) }));
       }
+      // A start taken from a link or from "Start here" belongs to that list: don't carry it over to another.
+      const stale =
+        startOrigin.current === 'link' || (startOrigin.current === 'row' && !sameSources(parsed.sources, sources));
+      const whole = scope === 'whole' || (scope === 'keep' && stale);
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -215,10 +256,21 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
         return;
       }
 
+      if (startAt) {
+        setMode('from');
+        setFrom(String(startAt));
+        startOrigin.current = 'link';
+      } else if (whole) {
+        setMode('all');
+        setFrom('1');
+        setTo('');
+        startOrigin.current = null;
+      }
       setLists(loaded);
       setSources(loadedSources);
       setNotices([...new Set(pending)]);
       setStatus('done');
+      setRun((n) => n + 1);
 
       const seconds = loaded.reduce((sum, l) => sum + l.videos.reduce((s, v) => s + (v.s ? 0 : v.d), 0), 0);
       const entry: HistoryEntry = {
@@ -229,38 +281,22 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
         at: Date.now(),
       };
       historyStore.write([entry, ...historyStore.read().filter((h) => h.q !== entry.q)].slice(0, 8));
-
-      // The results code may still be arriving, so wait (up to ~1 s) for the heading to exist.
-      let frames = 0;
-      const reveal = () => {
-        const heading = resultsRef.current;
-        if (!heading) {
-          if (frames++ < 60) requestAnimationFrame(reveal);
-          return;
-        }
-        heading.focus({ preventScroll: true });
-        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        heading.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
-      };
-      requestAnimationFrame(reveal);
     },
-    [errorMessage, f, ui],
+    [errorMessage, f, sources, ui],
   );
 
-  // Open a shared link (?q=…): start the calculation the server already prepared the form for.
-  // Runs once; in development StrictMode mounts twice, so the cleanup cancels and the second mount starts again.
-  const started = useRef(false);
+  // Open a shared link (?q=…): start the calculation the form was already filled in for.
+  // Runs once per form; in development StrictMode mounts twice, and the cleanup cancels the first.
+  const openShared = useEffectEvent(() => {
+    if (initial) void calculate(initial.sources.map(sourceToLink).join('\n'), 'shared');
+  });
   useEffect(() => {
-    if (started.current || !initial) return;
-    started.current = true;
-    void calculate(initial.sources.map(sourceToLink).join('\n'), initial);
+    const start = setTimeout(() => openShared(), 0);
     return () => {
+      clearTimeout(start);
       abortRef.current?.abort();
-      started.current = false;
     };
-  }, [calculate, initial]);
-
-  useEffect(() => () => abortRef.current?.abort(), []);
+  }, []);
 
   // Browsers without CSS field-sizing (Firefox, Safari) don't grow the box as links are added; do it here.
   useEffect(() => {
@@ -277,13 +313,10 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
 
   // Keep the address bar in step with the result, so refresh, Back and bookmarks reopen it.
   // (Malwarebytes Browser Guard's block was caused by SVG <title> tooltips, fixed in PR #4, not by this.)
+  const loading = status === 'loading';
   useEffect(() => {
-    if (status !== 'done' || !query) return;
-    const next = `${window.location.pathname}?${query}${window.location.hash}`;
-    if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== next) {
-      window.history.replaceState(window.history.state, '', next);
-    }
-  }, [status, query]);
+    if (!loading && query) onAddress(query);
+  }, [loading, onAddress, query]);
 
   const onSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -296,10 +329,12 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
     setProgress(null);
   };
 
-  const pickSpeed = (value: number) => {
-    setSpeed(clampSpeed(value));
-    setCustomSpeed('');
-  };
+  /** Sets the speed and shows it in the form: as a selected chip, or in the custom box when it isn't one of them. */
+  const pickSpeed = useCallback((value: number) => {
+    const next = clampSpeed(value);
+    setSpeed(next);
+    setCustomSpeed(isPresetSpeed(next) ? '' : String(next));
+  }, []);
 
   const onCustomSpeed = (value: string) => {
     setCustomSpeed(value);
@@ -319,9 +354,7 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
 
   const runExample = (link: string) => {
     setInput(link);
-    setMode('all');
-    autoFrom.current = false;
-    void calculate(link, { selection: { mode: 'all', from: 1, to: 0 } });
+    void calculate(link, 'whole');
   };
 
   const runHistory = (entry: HistoryEntry) => {
@@ -329,12 +362,23 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
     if (!state) return;
     const text = state.sources.map(sourceToLink).join('\n');
     setInput(text);
-    void calculate(text);
+    void calculate(text, 'whole');
   };
 
+  const startedAt = selection.mode === 'from' ? selection.from : null;
+  const startHere = useCallback(
+    (n: number) => {
+      // Pressing it again on the same video goes back to the whole list.
+      const undo = startedAt === n;
+      startOrigin.current = undo ? null : 'row';
+      setMode(undo ? 'all' : 'from');
+      setFrom(undo ? '1' : String(n));
+    },
+    [startedAt],
+  );
+
   const totals = useMemo(() => computeTotals(items, selection, watched), [items, selection, watched]);
-  const loading = status === 'loading';
-  const isPreset = (SPEED_PRESETS as readonly number[]).includes(speed) && !customSpeed;
+  const isPreset = isPresetSpeed(speed) && !customSpeed;
   const exampleLabel = { course: ui.form.exampleCourse, music: ui.form.exampleMusic, channel: ui.form.exampleChannel };
   const progressPct = progress && progress.total ? Math.min(100, Math.round((progress.loaded / progress.total) * 100)) : 0;
 
@@ -385,7 +429,7 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
                 void calculate(input);
               }
             }}
-            aria-describedby="links-help"
+            aria-describedby={status === 'error' ? 'links-error links-help' : 'links-help'}
             aria-invalid={status === 'error' ? true : undefined}
           />
           <p id="links-help" className="field__help">
@@ -419,7 +463,7 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
                     value={value}
                     checked={mode === value}
                     onChange={() => {
-                      autoFrom.current = false;
+                      startOrigin.current = null;
                       setMode(value);
                     }}
                   />
@@ -437,7 +481,7 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
                     min={1}
                     value={from}
                     onChange={(e) => {
-                      autoFrom.current = false;
+                      startOrigin.current = null;
                       setFrom(e.target.value);
                     }}
                     className="number-input"
@@ -481,6 +525,8 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
                   placeholder={ui.form.customSpeed}
                   value={customSpeed}
                   onChange={(e) => onCustomSpeed(e.target.value)}
+                  // An emptied box would leave no speed selected, so show the one in use again.
+                  onBlur={() => pickSpeed(speed)}
                   className="number-input"
                   aria-label={ui.form.customSpeed}
                 />
@@ -529,7 +575,11 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
           </div>
         ) : null}
         <div role="alert" className="calc-form__alert">
-          {status === 'error' && error ? <p className="alert alert--error">{error}</p> : null}
+          {status === 'error' && error ? (
+            <p id="links-error" className="alert alert--error">
+              {error}
+            </p>
+          ) : null}
         </div>
 
         {history.length && status !== 'loading' ? (
@@ -554,28 +604,22 @@ export function Calculator({ ui, tag, examples, initial }: Props) {
         ) : null}
       </form>
 
-      {status === 'done' && lists.length ? (
-        <Suspense fallback={null}>
-          <Results
-            ui={ui}
-            f={f}
-            lists={lists}
-            items={items}
-            selection={selection}
-            totals={totals}
-            watched={watched}
-            speed={speed}
-            notices={notices}
-            query={query}
-            headingRef={resultsRef}
-            onSpeed={pickSpeed}
-            onStartHere={(n) => {
-              autoFrom.current = false;
-              setMode('from');
-              setFrom(String(n));
-            }}
-          />
-        </Suspense>
+      {!loading && lists.length ? (
+        <LazyResults
+          ui={ui}
+          f={f}
+          lists={lists}
+          items={items}
+          selection={selection}
+          totals={totals}
+          watched={watched}
+          speed={speed}
+          notices={notices}
+          query={query}
+          run={run}
+          onSpeed={pickSpeed}
+          onStartHere={startHere}
+        />
       ) : null}
     </div>
   );

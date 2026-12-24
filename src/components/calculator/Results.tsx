@@ -1,7 +1,16 @@
 'use client';
 
-import { useMemo, type RefObject } from 'react';
-import { atSpeed, cumulativeEnds, inSelection, isCountable, type Item, type Selection, type Totals } from '@/lib/calc';
+import { useEffect, useMemo, useRef } from 'react';
+import {
+  atSpeed,
+  computeTotals,
+  cumulativeEnds,
+  inSelection,
+  isCountable,
+  type Item,
+  type Selection,
+  type Totals,
+} from '@/lib/calc';
 import { fill } from '@/lib/format';
 import { TimeFit } from '@/components/TimeFit';
 import type { ListData } from '@/lib/youtube/types';
@@ -13,7 +22,7 @@ import type { Ui } from './types';
 import type { Fmt } from './useFormat';
 import { VideoList } from './VideoList';
 
-interface Props {
+export interface ResultsProps {
   ui: Ui;
   f: Fmt;
   lists: ListData[];
@@ -24,8 +33,10 @@ interface Props {
   speed: number;
   notices: string[];
   query: string;
-  headingRef: RefObject<HTMLHeadingElement | null>;
+  /** Changes with every finished lookup, which moves the results into view. */
+  run: number;
   onSpeed: (speed: number) => void;
+  /** Counts from video n to the end; called again for the same video, counts everything. */
   onStartHere: (n: number) => void;
 }
 
@@ -50,8 +61,17 @@ function BigTime({ seconds, f }: { seconds: number; f: Fmt }) {
   );
 }
 
-export function Results(props: Props) {
-  const { ui, f, lists, items, selection, totals, watched, speed, notices, query, headingRef, onSpeed, onStartHere } = props;
+export function Results(props: ResultsProps) {
+  const { ui, f, lists, items, selection, totals, watched, speed, notices, query, run, onSpeed, onStartHere } = props;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const heading = headingRef.current;
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    heading.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }, [run]);
+
   const fast = atSpeed(totals.seconds, speed);
   const counted = useMemo(
     () => items.filter((i) => inSelection(i.n, selection) && isCountable(i) && !watched.has(i.id)),
@@ -66,6 +86,12 @@ export function Results(props: Props) {
       : selection.mode === 'from'
         ? fill(ui.results.fromNote, { from: f.int(selection.from) })
         : ui.results.allNote;
+
+  // With videos ticked off, the figures on the page are what's left to watch, not the length of the list.
+  const totalLabel = totals.watchedCount ? ui.results.left : ui.results.total;
+  // What gets shared is about the list, not about how far this person got.
+  const full = useMemo(() => (totals.watchedCount ? computeTotals(items, selection) : totals), [items, selection, totals]);
+  const shareTitle = selection.mode === 'all' ? title : `${title} (${scope})`;
 
   return (
     <section className="results" aria-labelledby="results-heading">
@@ -100,14 +126,14 @@ export function Results(props: Props) {
 
       <div className="summary panel">
         <div className="summary__main">
-          <p className="summary__label">{speed === 1 ? ui.results.total : fill(ui.results.atSpeed, { speed: f.speed(speed) })}</p>
+          <p className="summary__label">{speed === 1 ? totalLabel : fill(ui.results.atSpeed, { speed: f.speed(speed) })}</p>
           <p className="summary__time">
             <BigTime seconds={fast} f={f} />
           </p>
           {speed !== 1 ? (
             <p className="summary__sub">
               <span>
-                {ui.results.total}: <strong>{f.dur(totals.seconds)}</strong>
+                {totalLabel}: <strong>{f.dur(totals.seconds)}</strong>
               </span>
               <span className="saved">{fill(ui.results.saves, { time: f.dur(totals.seconds - fast) })}</span>
             </p>
@@ -151,13 +177,13 @@ export function Results(props: Props) {
 
       <div className="results__grid">
         <div className="results__col">
-          <TimeFit t={ui.fit} units={ui.units} tag={f.tag} seconds={totals.seconds} speed={speed} onApply={onSpeed} />
+          <TimeFit heading="h3" t={ui.fit} units={ui.units} tag={f.tag} seconds={totals.seconds} speed={speed} onApply={onSpeed} />
           <SpeedTable ui={ui} f={f} seconds={totals.seconds} speed={speed} onSpeed={onSpeed} />
         </div>
         <Planner ui={ui} f={f} items={counted} speed={speed} title={title} />
       </div>
 
-      <ShareExport ui={ui} f={f} title={title} items={items} totals={totals} speed={speed} watched={watched} query={query} />
+      <ShareExport ui={ui} f={f} title={title} shareTitle={shareTitle} items={items} totals={full} speed={speed} watched={watched} query={query} />
 
       <VideoList
         ui={ui}
