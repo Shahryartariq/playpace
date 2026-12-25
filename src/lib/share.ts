@@ -37,9 +37,9 @@ function get(params: ParamSource, key: string): string | null {
 export function readShareQuery(params: ParamSource): ShareState | null {
   const q = get(params, 'q');
   if (!q) return null;
-  const sources = q
-    .split(',')
-    .map((t) => parseToken(t.trim()))
+  // A Set, so a list repeated in the address isn't counted twice.
+  const sources = [...new Set(q.split(',').map((t) => t.trim()))]
+    .map(parseToken)
     .filter((s): s is Source => !!s)
     .slice(0, MAX_SOURCES);
   if (!sources.length) return null;

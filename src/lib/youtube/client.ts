@@ -93,40 +93,56 @@ function pickThumb(t?: Thumbs): string | undefined {
   return t?.medium?.url ?? t?.high?.url ?? t?.default?.url;
 }
 
+/** YouTube answers in well under a second; a request that takes this long is not coming back. */
+const TIMEOUT_MS = 10_000;
+
+/** One request, body included, given up after TIMEOUT_MS or as soon as the caller aborts. */
+async function request(url: URL, opts: FetchOptions): Promise<{ ok: boolean; status: number; body: unknown }> {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  if (opts.signal?.aborted) stop();
+  opts.signal?.addEventListener('abort', stop);
+  const timer = setTimeout(stop, TIMEOUT_MS);
+  try {
+    const res = await (opts.fetch ?? fetch)(url, {
+      signal: controller.signal,
+      headers: { accept: 'application/json' },
+      cache: 'no-store',
+    });
+    // An error page that isn't JSON still has a status to go by.
+    const body: unknown = res.ok ? await res.json() : await res.json().catch(() => null);
+    return { ok: res.ok, status: res.status, body };
+  } finally {
+    clearTimeout(timer);
+    opts.signal?.removeEventListener('abort', stop);
+  }
+}
+
 async function call<T>(path: keyof typeof FIELDS, params: Record<string, string>, opts: FetchOptions, attempt = 0): Promise<T> {
-  const doFetch = opts.fetch ?? fetch;
   const url = new URL(`${API}/${path}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   url.searchParams.set('fields', FIELDS[path]);
   url.searchParams.set('key', opts.apiKey);
 
-  let res: Response;
+  let res: Awaited<ReturnType<typeof request>>;
   try {
-    res = await doFetch(url, { signal: opts.signal, headers: { accept: 'application/json' }, cache: 'no-store' });
-  } catch (err) {
-    if ((err as Error)?.name === 'AbortError') throw err;
-    if (attempt === 0) return call<T>(path, params, opts, 1);
-    throw new YouTubeError('upstream', 'network error');
-  }
-  if (res.ok) return (await res.json()) as T;
-
-  let reason = '';
-  let detail = '';
-  try {
-    const body = (await res.json()) as {
-      error?: { errors?: { reason?: string }[]; details?: { reason?: string }[] };
-    };
-    reason = body.error?.errors?.[0]?.reason ?? '';
-    detail = body.error?.details?.find((d) => d.reason)?.reason ?? '';
+    res = await request(url, opts);
   } catch {
-    // ignore unreadable bodies
+    if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (attempt === 0) return call<T>(path, params, opts, 1);
+    throw new YouTubeError('upstream', `${path}: no answer`);
   }
+  if (res.ok) return res.body as T;
+
+  const problem = (res.body as { error?: { errors?: { reason?: string }[]; details?: { reason?: string }[] } } | null)?.error;
+  const reason = problem?.errors?.[0]?.reason ?? '';
+  const detail = problem?.details?.find((d) => d.reason)?.reason ?? '';
   if (KEY_PROBLEMS.has(reason) || KEY_PROBLEMS.has(detail)) {
     throw new YouTubeError('config', `${path}: ${reason} ${detail}`.trim());
   }
-  if (reason === 'quotaExceeded' || reason === 'dailyLimitExceeded' || reason === 'rateLimitExceeded') {
-    throw new YouTubeError('quota', reason);
-  }
+  if (reason === 'quotaExceeded' || reason === 'dailyLimitExceeded') throw new YouTubeError('quota', reason);
+  // Too many requests this minute, not today: trying again shortly works.
+  if (reason === 'rateLimitExceeded' || reason === 'userRateLimitExceeded') throw new YouTubeError('upstream', reason);
   if (res.status === 404 || reason === 'playlistNotFound' || reason === 'channelNotFound' || reason === 'videoNotFound') {
     throw new YouTubeError('not_found', reason);
   }

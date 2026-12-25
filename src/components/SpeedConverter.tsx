@@ -14,6 +14,7 @@ interface Props {
   t: Dictionary['speedPage'];
   fit: Dictionary['fit'];
   results: Pick<Dictionary['results'], 'speedCol' | 'timeCol' | 'savedCol'>;
+  errors: Dictionary['errors'];
   units: Dictionary['units'];
   tag: string;
   /** The playlist calculator in this language, for playlist and channel links. */
@@ -25,8 +26,32 @@ const int = (v: string) => {
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
 
+type LookupProblem = 'network' | 'quota' | 'rate_limited' | 'upstream' | 'config' | 'mix' | 'private_list' | 'custom_url';
+const EXPLAINED = new Set<string>(['quota', 'rate_limited', 'upstream', 'config', 'mix', 'private_list', 'custom_url']);
+
+/** The length of a video in seconds, or the reason it can't be read (null when the link itself is the problem). */
+async function videoLength(token: string): Promise<{ seconds: number } | { problem: LookupProblem | null }> {
+  let events: StreamEvent[];
+  try {
+    const res = await fetch(`/api/playlist?src=${encodeURIComponent(token)}`);
+    events = (await res.text())
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as StreamEvent);
+  } catch {
+    return { problem: 'network' };
+  }
+  const last = events.at(-1);
+  if (last?.type === 'done') {
+    const seconds = last.data.videos[0]?.d;
+    return seconds ? { seconds } : { problem: null };
+  }
+  if (last?.type === 'error') return { problem: EXPLAINED.has(last.code) ? (last.code as LookupProblem) : null };
+  return { problem: 'network' };
+}
+
 /** Length × speed for a single video, plus the speed needed to fit it into the time you have. */
-export function SpeedConverter({ t, fit, results, units, tag, homeHref }: Props) {
+export function SpeedConverter({ t, fit, results, errors, units, tag, homeHref }: Props) {
   const [h, setH] = useState('1');
   const [m, setM] = useState('0');
   const [s, setS] = useState('0');
@@ -34,38 +59,40 @@ export function SpeedConverter({ t, fit, results, units, tag, homeHref }: Props)
   const router = useRouter();
   const [link, setLink] = useState('');
   const [linkState, setLinkState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const [problem, setProblem] = useState<LookupProblem | null>(null);
+
+  const fail = (reason: LookupProblem | null) => {
+    setProblem(reason);
+    setLinkState('error');
+  };
 
   /** Fills the length from a video link; a playlist or channel link opens the playlist calculator. */
   const readLink = async (event: React.FormEvent) => {
     event.preventDefault();
     const parsed = parseInput(link);
-    const source = parsed.sources[0];
+    // A link opened from a Mix or Watch later still names its video, which is all this page needs.
+    const source = parsed.sources[0] ?? parsed.rejected.find((r) => r.video)?.video;
     if (!source) {
-      setLinkState('error');
+      const reason = parsed.rejected[0]?.reason;
+      fail(reason && reason !== 'unknown' ? reason : null);
       return;
     }
     if (source.kind !== 'video') {
       const speedNow = clampSpeed(Number.parseFloat(speed.replace(',', '.')) || 1);
-      router.push(`${homeHref}?${shareQuery({ sources: parsed.sources, selection: { mode: 'all', from: 1, to: 0 }, speed: speedNow })}`);
+      const selection = { mode: parsed.startIndex ? ('from' as const) : ('all' as const), from: parsed.startIndex ?? 1, to: 0 };
+      router.push(`${homeHref}?${shareQuery({ sources: parsed.sources, selection, speed: speedNow })}`);
       return;
     }
     setLinkState('loading');
-    try {
-      const res = await fetch(`/api/playlist?src=${encodeURIComponent(sourceToken(source))}`);
-      const events = (await res.text())
-        .split('\n')
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as StreamEvent);
-      const done = events.find((e) => e.type === 'done');
-      const video = done?.type === 'done' ? done.data.videos[0] : undefined;
-      if (!video || !video.d) throw new Error('no length');
-      setH(String(Math.floor(video.d / 3600)));
-      setM(String(Math.floor((video.d % 3600) / 60)));
-      setS(String(video.d % 60));
-      setLinkState('idle');
-    } catch {
-      setLinkState('error');
+    const answer = await videoLength(sourceToken(source));
+    if ('problem' in answer) {
+      fail(answer.problem);
+      return;
     }
+    setH(String(Math.floor(answer.seconds / 3600)));
+    setM(String(Math.floor((answer.seconds % 3600) / 60)));
+    setS(String(answer.seconds % 60));
+    setLinkState('idle');
   };
 
   const seconds = int(h) * 3600 + int(m) * 60 + int(s);
@@ -101,7 +128,7 @@ export function SpeedConverter({ t, fit, results, units, tag, homeHref }: Props)
         </label>
         {linkState === 'error' ? (
           <p id="converter-link-error" className="alert alert--error" role="alert">
-            {t.linkFailed}
+            {problem ? errors[problem] : t.linkFailed}
           </p>
         ) : null}
       </form>
@@ -169,7 +196,9 @@ export function SpeedConverter({ t, fit, results, units, tag, homeHref }: Props)
             <tr key={x} className={x === speedValue ? 'is-current' : undefined}>
               <th scope="row">{formatSpeed(x, tag)}</th>
               <td>{dur(atSpeed(seconds, x))}</td>
-              <td className={x > 1 ? 'saved' : undefined}>{x > 1 ? dur(seconds - atSpeed(seconds, x)) : '–'}</td>
+              <td className={x > 1 ? 'saved' : undefined}>
+                {x > 1 ? dur(seconds - atSpeed(seconds, x)) : x < 1 ? `+${dur(atSpeed(seconds, x) - seconds)}` : '–'}
+              </td>
             </tr>
           ))}
         </tbody>

@@ -39,7 +39,6 @@ export interface Dictionary {
     themeLight: string;
     themeDark: string;
     themeSystem: string;
-    github: string;
   };
   hero: {
     h1: string;
@@ -105,6 +104,8 @@ export interface Dictionary {
   results: {
     heading: string;
     total: string;
+    /** Replaces `total` once some videos are marked watched. */
+    left: string;
     /** {speed} */
     atSpeed: string;
     /** {time} */
@@ -130,7 +131,6 @@ export interface Dictionary {
     /** {channel} */
     by: string;
     channelUploads: string;
-    openOnYouTube: string;
     /** {n} lists combined */
     combined: string;
   };
@@ -146,6 +146,12 @@ export interface Dictionary {
     /** {time} {date} */
     deadlineResult: string;
     deadlinePast: string;
+    /** {time}: button that plans that much time a day. */
+    deadlineApply: string;
+    /** The date can't be met, even watching day and night. */
+    deadlineImpossible: string;
+    /** The plan would run for more than ten years. */
+    tooLong: string;
     /** {n} */
     day: string;
     /** {a} {b} */
@@ -197,6 +203,12 @@ export interface Dictionary {
     more: string;
     /** {q} */
     none: string;
+    /** Shown when "Hide watched" leaves nothing. */
+    allWatched: string;
+    sortLabel: string;
+    sortList: string;
+    sortLongest: string;
+    sortShortest: string;
     /** {count} {time} {total} */
     watchedProgress: string;
     resetWatched: string;
@@ -217,8 +229,6 @@ export interface Dictionary {
     /** {title} {count} {total} {speed} {fast} {link} */
     summary: string;
     email: string;
-    shareSite: string;
-    shareSiteText: string;
   };
   csv: {
     channel: string;

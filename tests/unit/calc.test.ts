@@ -6,9 +6,11 @@ import {
   computeTotals,
   countStudyDays,
   cumulativeEnds,
-  minutesPerDayFor,
+  MAX_PLAN_DAYS,
+  minutesToFinishBy,
   normalizeSelection,
   planDays,
+  planLength,
   type Item,
 } from '@/lib/calc';
 import { parseIsoDuration } from '@/lib/youtube/duration';
@@ -137,10 +139,94 @@ describe('planDays', () => {
     expect(days.every((d) => d.date.getDay() !== 0 && d.date.getDay() !== 6)).toBe(true);
   });
 
-  it('works out minutes a day for a deadline', () => {
-    expect(minutesPerDayFor(36000, 1.5, 10)).toBe(40);
+  it('counts the days up to a deadline', () => {
     expect(countStudyDays(new Date(2026, 10, 2), new Date(2026, 10, 15), false)).toBe(14);
     expect(countStudyDays(new Date(2026, 10, 2), new Date(2026, 10, 15), true)).toBe(10);
     expect(countStudyDays(new Date(2026, 10, 15), new Date(2026, 10, 2), true)).toBe(0);
+  });
+});
+
+/** Repeatable random numbers, so a failure can be run again. */
+function random(seed: number) {
+  let s = seed;
+  return () => (s = (s * 48271) % 2147483647) / 2147483647;
+}
+
+function randomPlans(count: number) {
+  const r = random(7);
+  return Array.from({ length: count }, () => ({
+    items: combine([list(Array.from({ length: 1 + Math.floor(r() * 12) }, (_, i) => v(`v${i}`, 1 + Math.floor(r() * 9000))))]),
+    speed: [1, 1.1, 1.15, 1.35, 1.7, 1.05, 0.7, 2.3, 1.33][Math.floor(r() * 9)]!,
+    minutesPerDay: 1 + Math.floor(r() * 90),
+  }));
+}
+
+describe('plans add up', () => {
+  const start = new Date(2026, 10, 2);
+
+  it('never adds a day or a part of a video that is only a rounding error', () => {
+    const items = combine([list([v('a', 3842), v('b', 437), v('c', 6930)])]);
+    const parts = planDays(items, { minutesPerDay: 11, speed: 0.7, start }).flatMap((d) => d.segments);
+    expect(parts.filter((s) => s.end - s.start < 1)).toEqual([]);
+  });
+
+  it('covers every second once, in order, and never goes over the time per day', () => {
+    for (const { items, speed, minutesPerDay } of randomPlans(3000)) {
+      const days = planDays(items, { minutesPerDay, speed, start });
+      const seen = new Map<number, number>();
+      for (const day of days) {
+        expect(day.seconds).toBeLessThanOrEqual(minutesPerDay * 60 + 1e-6);
+        for (const s of day.segments) {
+          expect(s.end - s.start).toBeGreaterThanOrEqual(1);
+          expect(s.start).toBe(seen.get(s.n) ?? 0);
+          seen.set(s.n, s.end);
+        }
+      }
+      expect(items.every((i) => seen.get(i.n) === i.d)).toBe(true);
+      expect(planLength(items, minutesPerDay, speed)).toBe(days.length);
+    }
+  });
+
+  it('counts a plan longer than the ten years it lists', () => {
+    const items = combine([list(Array.from({ length: 5000 }, (_, i) => v(`v${i}`, 600)))]);
+    expect(planDays(items, { minutesPerDay: 1, speed: 1, start })).toHaveLength(MAX_PLAN_DAYS);
+    expect(planLength(items, 1, 1)).toBe(50_000);
+  });
+});
+
+describe('finishing by a date', () => {
+  const start = new Date(2026, 10, 2); // Monday
+
+  it('finds the smallest time a day whose real plan meets the date', () => {
+    for (const { items, speed, minutesPerDay } of randomPlans(500)) {
+      const studyDays = 1 + (minutesPerDay % 20);
+      const minutes = minutesToFinishBy(items, speed, studyDays);
+      if (minutes === null) {
+        expect(planLength(items, 1440, speed)).toBeGreaterThan(studyDays);
+        continue;
+      }
+      expect(planDays(items, { minutesPerDay: minutes, speed, start }).length).toBeLessThanOrEqual(studyDays);
+      if (minutes > 1) expect(planLength(items, minutes - 1, speed)).toBeGreaterThan(studyDays);
+    }
+  });
+
+  it('allows for whole videos, which an average does not', () => {
+    // 3 × 40 minutes in 2 days averages 60 minutes, but two of them need 80 in one sitting.
+    const items = combine([list([v('a', 2400), v('b', 2400), v('c', 2400)])]);
+    expect(minutesToFinishBy(items, 1, 2)).toBe(80);
+  });
+
+  it('says when no amount of watching is enough', () => {
+    const items = combine([list([v('a', 40 * 3600)])]);
+    expect(minutesToFinishBy(items, 1, 1)).toBeNull();
+    expect(minutesToFinishBy(items, 2, 1)).toBe(1200);
+    expect(minutesToFinishBy(items, 1, 0)).toBeNull();
+  });
+
+  it('counts days across clock changes, years and a deadline twenty years away', () => {
+    expect(countStudyDays(new Date(2026, 0, 1), new Date(2046, 0, 1), false)).toBe(7306);
+    expect(countStudyDays(new Date(2026, 0, 1), new Date(2046, 0, 1), true)).toBe(5218);
+    expect(countStudyDays(new Date(2026, 10, 7), new Date(2026, 10, 8), true)).toBe(0);
+    expect(countStudyDays(start, start, true)).toBe(1);
   });
 });

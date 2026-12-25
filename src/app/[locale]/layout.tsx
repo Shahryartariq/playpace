@@ -6,6 +6,7 @@ import { notFound } from 'next/navigation';
 import { preload } from 'react-dom';
 import { isLocale, localeInfo, locales } from '@/i18n/config';
 import { getDictionary } from '@/i18n';
+import { Analytics } from '@/components/Analytics';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
 import { gaMeasurementId, siteUrl } from '@/lib/site';
@@ -66,18 +67,6 @@ export default async function LocaleLayout({ children, params }: LayoutProps<'/[
           then match it to one of these inline scripts. They have already run by then, so it's harmless.
         */}
         <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
-        {ga ? (
-          <>
-            <script nonce={nonce} async src={`https://www.googletagmanager.com/gtag/js?id=${ga}`} />
-            <script
-              nonce={nonce}
-              suppressHydrationWarning
-              dangerouslySetInnerHTML={{
-                __html: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','${ga}',{anonymize_ip:true});`,
-              }}
-            />
-          </>
-        ) : null}
       </head>
       <body>
         <a className="skip-link" href="#main">
@@ -86,6 +75,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<'/[
         <SiteHeader locale={locale} dict={dict} path={path} />
         {children}
         <SiteFooter locale={locale} dict={dict} path={path} />
+        {ga ? <Analytics id={ga} /> : null}
       </body>
     </html>
   );

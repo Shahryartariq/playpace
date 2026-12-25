@@ -1,6 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
-import { calculate, COURSE } from './helpers';
+import { calculate, COURSE, expect, test } from './helpers';
 
 const BASE = 'https://getplaypace.vercel.app';
 

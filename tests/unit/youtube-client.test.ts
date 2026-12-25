@@ -202,6 +202,46 @@ describe('fetchSource', () => {
     expect(data.videos).toHaveLength(3);
   });
 
+  it('gives up on a request that never answers, after one more try', async () => {
+    vi.useFakeTimers();
+    try {
+      let tries = 0;
+      const hang: typeof fetch = (_url, init) => {
+        tries += 1;
+        return new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)));
+      };
+      const answer = fetchSource({ kind: 'video', id: 'aaaaaaaaaaa' }, { apiKey: 'k', fetch: hang }).catch((err: unknown) => err);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await expect(answer).resolves.toMatchObject({ code: 'upstream' });
+      expect(tries).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops at once when the caller gives up', async () => {
+    const controller = new AbortController();
+    let tries = 0;
+    const hang: typeof fetch = (_url, init) => {
+      tries += 1;
+      return new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)));
+    };
+    const answer = fetchSource({ kind: 'video', id: 'aaaaaaaaaaa' }, { apiKey: 'k', fetch: hang, signal: controller.signal });
+    controller.abort();
+    await expect(answer).rejects.toMatchObject({ name: 'AbortError' });
+    expect(tries).toBe(1);
+  });
+
+  it.each([
+    ['quotaExceeded', 'quota'],
+    ['dailyLimitExceeded', 'quota'],
+    ['rateLimitExceeded', 'upstream'],
+    ['userRateLimitExceeded', 'upstream'],
+  ])('reports %s as %s', async (reason, code) => {
+    const { fetch } = mockFetch(() => ({ status: 403, body: { error: { errors: [{ reason }] } } }));
+    await expect(fetchSource({ kind: 'video', id: 'aaaaaaaaaaa' }, { apiKey: 'k', fetch })).rejects.toMatchObject({ code });
+  });
+
   it('can refuse a list that is too big before reading its videos', async () => {
     const { fetch, calls } = mockFetch(fakeYouTube(3000));
     await expect(

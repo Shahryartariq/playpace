@@ -6,6 +6,8 @@ import type { Dictionary } from '@/i18n/types';
 import { fill, formatDuration, formatSpeed } from '@/lib/format';
 
 interface Props {
+  /** Heading level that fits the page it's on. */
+  heading?: 'h2' | 'h3';
   t: Dictionary['fit'];
   units: Dictionary['units'];
   tag: string;
@@ -22,7 +24,7 @@ const amount = (v: string) => {
 };
 
 /** "How much time do you have?" → the slowest speed YouTube can play at that still finishes in time. */
-export function TimeFit({ t, units, tag, seconds, speed, onApply }: Props) {
+export function TimeFit({ heading: Heading = 'h2', t, units, tag, seconds, speed, onApply }: Props) {
   const id = useId();
   const [hours, setHours] = useState('');
   const [minutes, setMinutes] = useState('');
@@ -34,9 +36,9 @@ export function TimeFit({ t, units, tag, seconds, speed, onApply }: Props) {
   return (
     <section className="panel time-fit" aria-labelledby={`${id}-h`}>
       <div className="time-fit__ask">
-        <h2 id={`${id}-h`} className="panel__title">
+        <Heading id={`${id}-h`} className="panel__title">
           {t.heading}
-        </h2>
+        </Heading>
         <p className="time-fit__lead">{t.lead}</p>
         <div className="hms" role="group" aria-labelledby={`${id}-h`}>
           {(

@@ -3,10 +3,18 @@ export const PRODUCTION_URL = 'https://getplaypace.vercel.app';
 export const REPO_URL = 'https://github.com/Shahryartariq/playpace';
 export const AUTHOR = { name: 'Muhammad Shehryar', url: 'https://github.com/Shahryartariq' };
 
-/** Absolute site address without a trailing slash. SITE_URL overrides the production default. */
+function isWebAddress(value: string): boolean {
+  try {
+    return /^https?:$/.test(new URL(value).protocol);
+  } catch {
+    return false;
+  }
+}
+
+/** Absolute site address without a trailing slash. A valid SITE_URL overrides the production default. */
 export function siteUrl(): string {
-  const fromEnv = process.env.SITE_URL?.trim();
-  return (fromEnv || PRODUCTION_URL).replace(/\/+$/, '');
+  const fromEnv = process.env.SITE_URL?.trim() ?? '';
+  return (isWebAddress(fromEnv) ? fromEnv : PRODUCTION_URL).replace(/\/+$/, '');
 }
 
 export function absoluteUrl(path = '/'): string {

@@ -3,7 +3,8 @@ import type { ParsedInput, Source, UnsupportedReason } from './types';
 const VIDEO_ID = /^[\w-]{11}$/;
 const CHANNEL_ID = /^UC[\w-]{22}$/;
 const PLAYLIST_ID = /^[\w-]{2,64}$/;
-const HANDLE = /^[\p{L}\p{N}._-]{3,30}$/u;
+/** Letters and digits of any script (with the marks Hindi, Tamil and others need), and the signs YouTube allows. */
+const HANDLE = /^[\p{L}\p{M}\p{N}._·-]{3,30}$/u;
 /** Prefixes YouTube uses for playlists the API can read. */
 const READABLE_PLAYLIST = /^(PL|UU|UUSH|UULF|UULV|UUMO|UUPS|UUPV|FL|OLAK5uy_|OL|EL|CL|SP|PU|LP|UL)[\w-]{8,}$/;
 
@@ -58,11 +59,16 @@ function classifyPlaylist(id: string): 'ok' | UnsupportedReason {
 
 type PieceResult =
   | { ok: true; source: Source; index?: number }
-  | { ok: false; reason: UnsupportedReason };
+  | { ok: false; reason: UnsupportedReason; video?: Source };
 
-function fromPlaylistId(id: string, index?: number): PieceResult {
+/** `videoId` is the video the link was opened on, for lists that can't be read themselves. */
+function fromPlaylistId(id: string, index?: number, videoId?: string | null): PieceResult {
   const kind = classifyPlaylist(id);
-  if (kind !== 'ok') return { ok: false, reason: kind };
+  if (kind !== 'ok') {
+    return videoId && VIDEO_ID.test(videoId)
+      ? { ok: false, reason: kind, video: { kind: 'video', id: videoId } }
+      : { ok: false, reason: kind };
+  }
   if (!PLAYLIST_ID.test(id)) return { ok: false, reason: 'unknown' };
   return { ok: true, source: { kind: 'playlist', id }, index };
 }
@@ -86,21 +92,31 @@ function parseIndex(value: string | null): number | undefined {
   return Number.isFinite(n) && n >= 1 && n <= 100_000 ? n : undefined;
 }
 
+/** The parts of the path, decoded, or null when a "%" code in it is broken. */
+function pathSegments(url: URL): string[] | null {
+  try {
+    return url.pathname.split('/').filter(Boolean).map((s) => decodeURIComponent(s));
+  } catch {
+    return null;
+  }
+}
+
 function parseUrl(url: URL): PieceResult {
   const host = url.hostname.toLowerCase().replace(/^www\./, '');
-  const segments = url.pathname.split('/').filter(Boolean).map((s) => decodeURIComponent(s));
+  const segments = pathSegments(url);
+  if (!segments) return { ok: false, reason: 'unknown' };
   const list = url.searchParams.get('list');
   const index = parseIndex(url.searchParams.get('index'));
 
   if (host === 'youtu.be') {
-    if (list) return fromPlaylistId(list, index);
+    if (list) return fromPlaylistId(list, index, segments[0]);
     const id = segments[0];
     return id && VIDEO_ID.test(id) ? { ok: true, source: { kind: 'video', id } } : { ok: false, reason: 'unknown' };
   }
   if (!YOUTUBE_HOSTS.has(host)) return { ok: false, reason: 'unknown' };
 
   // Any page inside a playlist: /playlist, /watch, /embed/videoseries, music links.
-  if (list) return fromPlaylistId(list, index);
+  if (list) return fromPlaylistId(list, index, url.searchParams.get('v'));
 
   const [first = '', second = ''] = segments;
   if (first === 'watch') {
@@ -159,7 +175,7 @@ export function parseInput(text: string): ParsedInput {
   for (const piece of pieces) {
     const result = parsePiece(piece);
     if (!result.ok) {
-      rejected.push({ text: piece, reason: result.reason });
+      rejected.push({ text: piece, reason: result.reason, ...(result.video ? { video: result.video } : {}) });
       continue;
     }
     const token = sourceToken(result.source);

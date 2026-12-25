@@ -1,8 +1,28 @@
-import { expect, type Page } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
+
+export { expect };
+
+/** 1×1 grey PNG. */
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGO4DwAA7wDu5vm3jAAAAABJRU5ErkJggg==', 'base64');
+
+/**
+ * Every test gets stand-in thumbnails. The real ones come from YouTube, so a slow answer there used to
+ * hold back the page's load event and time tests out.
+ */
+export const test = base.extend<{ thumbnails: void }>({
+  thumbnails: [
+    async ({ context }, use) => {
+      await context.route('https://i.ytimg.com/**', (route) => route.fulfill({ contentType: 'image/png', body: PIXEL }));
+      await use();
+    },
+    { auto: true },
+  ],
+});
 
 export const COURSE = 'https://www.youtube.com/playlist?list=PLplaypaceSampleCourse01';
 export const MUSIC = 'https://www.youtube.com/playlist?list=PLplaypaceSampleMusic001';
 export const LONG = 'https://www.youtube.com/playlist?list=PLplaypaceSampleLong0001';
+export const VIDEO = 'https://www.youtube.com/watch?v=PPsample001';
 
 /** Pastes links into the box and runs the calculation. */
 export async function calculate(page: Page, links: string) {
@@ -15,9 +35,7 @@ export async function calculate(page: Page, links: string) {
 export function watchConsole(page: Page): string[] {
   const problems: string[] = [];
   page.on('console', (msg) => {
-    const text = msg.text();
-    // Thumbnails of the fake sample videos don't exist on YouTube.
-    if (msg.type() === 'error' && !/i\.ytimg\.com|Failed to load resource/.test(text)) problems.push(text);
+    if (msg.type() === 'error') problems.push(msg.text());
   });
   page.on('pageerror', (err) => problems.push(err.message));
   return problems;

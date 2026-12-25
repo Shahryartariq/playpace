@@ -52,6 +52,22 @@ export function clientIp(headers: Headers): string {
     headers.get('x-real-ip') ||
     headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
     'unknown';
-  // IPv6 users can rotate through a whole /64; count the network, not the address.
-  return ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip;
+  return ip.includes(':') ? ipv6Network(ip) : ip;
+}
+
+/**
+ * The /64 network of an IPv6 address: one person can rotate through all of its addresses, so they count
+ * as one. Shortened addresses ("2001:db8::1") are written out first, or each would look like its own network.
+ */
+function ipv6Network(ip: string): string {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return mapped[1]!;
+  const [head = '', tail] = ip.split('%')[0]!.split('::');
+  const before = head ? head.split(':') : [];
+  const after = tail ? tail.split(':') : [];
+  const zeros = tail === undefined ? 0 : Math.max(0, 8 - before.length - after.length);
+  return [...before, ...Array<string>(zeros).fill('0'), ...after]
+    .slice(0, 4)
+    .map((group) => (Number.parseInt(group, 16) || 0).toString(16))
+    .join(':');
 }

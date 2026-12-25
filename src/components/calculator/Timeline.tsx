@@ -132,7 +132,7 @@ export function Timeline({ ui, f, items, total, speed }: Props) {
       </svg>
       <div className="timeline__axis" aria-hidden="true">
         <span>0</span>
-        <span className="timeline__end" style={{ insetInlineStart: `${scale * 100}%` }}>
+        <span className="timeline__end" style={{ insetInlineStart: `max(${scale * 100}%, 11ch)` }}>
           {f.dur(atSpeed(total, speed), false)}
         </span>
         {speed > 1 ? (

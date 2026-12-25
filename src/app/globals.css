@@ -204,6 +204,8 @@ body {
   font-feature-settings: 'tnum' 0;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  /* A word longer than the screen breaks instead of pushing the page sideways. */
+  overflow-wrap: break-word;
 }
 
 /* Nastaliq needs room above and below the line. */
@@ -365,7 +367,19 @@ button {
 }
 /* Phones: keep the Speed calculator link and make the language button icon-only to make room. */
 @media (max-width: 520px) {
+  .site-header__inner {
+    gap: 8px;
+  }
+  /* In languages with a longer link the name doesn't fit beside it: it wraps out of sight and the logo stays. */
+  .site-header .brand {
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    min-width: 32px;
+    height: 32px;
+    overflow: hidden;
+  }
   .site-nav {
+    flex: none;
     gap: 4px;
   }
   .site-nav__link {
@@ -470,6 +484,17 @@ button {
   font-weight: 780;
   letter-spacing: -0.035em;
   max-width: 17ch;
+}
+/* German joins words: "Geschwindigkeitsrechner" is wider than a phone at this size. */
+html[lang='de'] .hero__title {
+  hyphens: auto;
+  hyphenate-limit-chars: 14 6 6;
+}
+/* On the smallest phones "Geschwindigkeits-" has to fit on a line. */
+@media (max-width: 359px) {
+  html[lang='de'] .hero__title {
+    font-size: 1.85rem;
+  }
 }
 html:is([lang='hi'], [lang='ja']) .hero__title {
   letter-spacing: 0;
@@ -631,7 +656,8 @@ legend.field__label {
   font-size: 0.9rem;
   font-weight: 600;
 }
-.text-button:hover {
+.text-button:hover,
+.text-button[aria-pressed='true'] {
   background: var(--accent-soft);
 }
 
@@ -917,10 +943,13 @@ progress::-moz-progress-bar {
   display: contents;
   list-style: none;
 }
-.recent__item {
+.recent__list > li {
   /* Never wider than the form, so a long title can't push the form off the screen on phones. */
-  max-width: min(340px, 100%);
   min-width: 0;
+  max-width: min(340px, 100%);
+}
+.recent__item {
+  max-width: 100%;
 }
 .recent__name {
   min-width: 0;
@@ -936,15 +965,37 @@ progress::-moz-progress-bar {
 
 /* Results */
 
+.results-failed {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  margin-top: 36px;
+  padding: 22px 20px;
+}
 .results {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   margin-top: 36px;
   scroll-margin-top: 16px;
 }
 
+/* Titles can be in any script, but they line up with the rest of the page. */
+.list-card__title,
+.video-row__title,
+.recent__name {
+  text-align: left;
+}
+[dir='rtl'] :is(.list-card__title, .video-row__title, .recent__name) {
+  text-align: right;
+}
+
+.results__lists {
+  min-width: 0;
+}
 .list-cards {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 0;
   padding: 0;
@@ -952,7 +1003,7 @@ progress::-moz-progress-bar {
 }
 @media (min-width: 720px) {
   .list-cards {
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   }
 }
 .results__combined {
@@ -1001,6 +1052,7 @@ progress::-moz-progress-bar {
 
 .summary {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 22px;
   padding: 22px;
   border-radius: var(--radius-xl);
@@ -1067,8 +1119,8 @@ html:is([lang='ur'], [lang='ar']) .big-time {
 }
 
 .summary__stats {
-  display: grid;
-  grid-template-columns: repeat(3, auto);
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px 26px;
   margin: 0;
 }
@@ -1314,6 +1366,12 @@ html:is([lang='ur'], [lang='ar']) .big-time {
   border-bottom: 1px solid var(--line);
   font-size: 0.95rem;
 }
+/* Room for the longest word of "Videos 5–12" in every language. */
+@media (max-width: 480px) {
+  .plan-day {
+    grid-template-columns: 6.4em minmax(0, 1fr) auto;
+  }
+}
 .plan-day__name {
   display: grid;
   font-weight: 650;
@@ -1399,6 +1457,27 @@ html:is([lang='ur'], [lang='ar']) .big-time {
 .search input {
   width: min(260px, 70vw);
 }
+.sort {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.sort select {
+  height: 44px;
+  max-width: 100%;
+  padding: 0 10px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+}
+.sort select:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
 
 .watched-progress {
   display: grid;
@@ -1456,14 +1535,14 @@ html:is([lang='ur'], [lang='ar']) .big-time {
 .video-row {
   display: grid;
   grid-template-columns: 24px 2.6ch minmax(0, 1fr) auto;
-  grid-template-areas: 'check n main len' 'check n main action';
+  grid-template-areas: 'check n main len' '. . action action';
   align-items: center;
   column-gap: 10px;
   row-gap: 2px;
   padding: 12px 0;
   border-top: 1px solid var(--line);
 }
-/* Phones: no thumbnail, so titles get the width they need. */
+/* Phones: no thumbnail, and "Start here" goes below, so titles get the width they need. */
 .video-row__thumb {
   display: none;
 }
@@ -1557,14 +1636,28 @@ a.video-row__title:hover {
 }
 .video-row__action {
   grid-area: action;
-  text-align: end;
 }
 .video-row__action .text-button {
   font-size: 0.82rem;
   white-space: nowrap;
 }
-.video-row.is-outside {
-  opacity: 0.5;
+@media (max-width: 599px) {
+  .video-row__action .text-button {
+    margin-inline-start: -6px;
+  }
+}
+@media (min-width: 600px) {
+  .video-row__action {
+    text-align: end;
+  }
+}
+/* Not counted: quieter, but still easy to read. */
+.video-row.is-outside :is(.video-row__title, .video-row__len) {
+  color: var(--ink-3);
+  font-weight: 450;
+}
+.video-row.is-outside .video-row__thumb {
+  opacity: 0.45;
 }
 .video-row.is-watched .video-row__title {
   color: var(--ink-3);

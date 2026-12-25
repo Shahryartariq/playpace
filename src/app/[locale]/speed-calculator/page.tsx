@@ -79,13 +79,15 @@ export default async function SpeedPage({ params }: PageProps<'/[locale]/speed-c
         }}
       />
       <div className="container hero">
-        <h1 className="hero__title">{dict.speedPage.h1}</h1>
+        {/* A soft hyphen shows only where the word has to break. Not every browser can hyphenate German by itself. */}
+        <h1 className="hero__title">{dict.speedPage.h1.replace('Geschwindigkeitsrechner', 'Geschwindigkeits\u00adrechner')}</h1>
         <p className="hero__lead">{dict.speedPage.lead}</p>
         <SpeedConverter
           homeHref={localePath(locale, '/')}
           t={dict.speedPage}
           fit={dict.fit}
           results={{ speedCol: dict.results.speedCol, timeCol: dict.results.timeCol, savedCol: dict.results.savedCol }}
+          errors={dict.errors}
           units={dict.units}
           tag={tag}
         />

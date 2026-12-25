@@ -95,3 +95,34 @@ describe('more than 10 links', () => {
     expect(parseInput('https://youtu.be/abcdefghi01').dropped).toBeUndefined();
   });
 });
+
+describe('links that used to break', () => {
+  it('treats a link with a broken % code as unreadable instead of throwing', () => {
+    for (const link of ['https://www.youtube.com/%E0%A4%A', 'https://youtu.be/%', 'https://www.youtube.com/@%ZZ/videos']) {
+      expect(parseInput(link)).toEqual({ sources: [], rejected: [{ text: link, reason: 'unknown' }] });
+    }
+  });
+
+  it('still reads the good links next to a broken one', () => {
+    const parsed = parseInput(`https://www.youtube.com/%E0%A4%A https://www.youtube.com/playlist?list=${PL}`);
+    expect(parsed.sources).toEqual([{ kind: 'playlist', id: PL }]);
+    expect(parsed.rejected).toHaveLength(1);
+  });
+
+  it('accepts handles whose letters use combining marks, and the middle dot', () => {
+    for (const handle of ['हिन्दी', 'தமிழ்', 'col·legi']) {
+      const expected = { kind: 'handle', handle };
+      expect(parseInput(`@${handle}`).sources).toEqual([expected]);
+      expect(parseInput(`https://www.youtube.com/@${encodeURIComponent(handle)}`).sources).toEqual([expected]);
+      expect(parseToken(`h:${handle}`)).toEqual(expected);
+    }
+  });
+
+  it('names the video in a link opened from a Mix or a private list', () => {
+    const video = { kind: 'video', id: 'dQw4w9WgXcQ' };
+    expect(parseInput('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ&start_radio=1').rejected[0]).toMatchObject({ reason: 'mix', video });
+    expect(parseInput('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=WL&index=3').rejected[0]).toMatchObject({ reason: 'private_list', video });
+    expect(parseInput('https://youtu.be/dQw4w9WgXcQ?list=RDdQw4w9WgXcQ').rejected[0]).toMatchObject({ reason: 'mix', video });
+    expect(parseInput('https://www.youtube.com/playlist?list=WL').rejected[0]).not.toHaveProperty('video');
+  });
+});

@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { isLocale, localeInfo, localePath, type Locale } from '@/i18n/config';
 import { getDictionary } from '@/i18n';
+import { failed } from '@/i18n/failed';
 import { Calculator } from '@/components/calculator/Calculator';
 import { JsonLd } from '@/components/JsonLd';
 import { atSpeed } from '@/lib/calc';
@@ -82,13 +83,12 @@ function structuredData(locale: Locale) {
   };
 }
 
-export default async function HomePage({ params, searchParams }: PageProps<'/[locale]'>) {
+export default async function HomePage({ params }: PageProps<'/[locale]'>) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const dict = getDictionary(locale);
   const tag = localeInfo[locale].tag;
   const nonce = (await headers()).get('x-nonce') ?? undefined;
-  const initial = readShareQuery(await searchParams);
   const dur = (seconds: number) => formatDuration(seconds, dict.units, tag, false);
 
   return (
@@ -115,10 +115,10 @@ export default async function HomePage({ params, searchParams }: PageProps<'/[lo
             csv: dict.csv,
             units: dict.units,
             plurals: dict.plurals,
+            failed: failed[locale],
           }}
           tag={tag}
           examples={examples(sampleDataEnabled())}
-          initial={initial}
         />
       </div>
 

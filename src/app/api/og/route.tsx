@@ -94,9 +94,9 @@ function textFor(locale: Locale): { dict: Dictionary; locale: Locale } {
 async function sharedCard(params: URLSearchParams, locale: Locale, ip: string) {
   const shared = readShareQuery(params);
   if (!shared) return null;
-  // At most three lists on a preview image; lookups are charged to the requester like on the page.
+  // Lookups are charged to the requester like on the page.
   const lists = await Promise.all(
-    shared.sources.slice(0, 3).map(async (source) => {
+    shared.sources.map(async (source) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), 8000);
@@ -110,8 +110,9 @@ async function sharedCard(params: URLSearchParams, locale: Locale, ip: string) {
       }
     }),
   );
+  // A total with a list missing would be wrong, and the link's own page would show another one.
   const loaded = lists.filter((l): l is NonNullable<typeof l> => !!l);
-  if (!loaded.length) return null;
+  if (loaded.length < lists.length) return null;
 
   const { dict, locale: textLocale } = textFor(locale);
   const tag = localeInfo[textLocale].tag;

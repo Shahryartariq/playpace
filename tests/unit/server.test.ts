@@ -26,6 +26,17 @@ describe('rate limit by quota units', () => {
     expect(clientIp(new Headers({ 'x-real-ip': '2001:db8:1:2:aaaa:bbbb:cccc:dddd' }))).toBe('2001:db8:1:2');
     expect(clientIp(new Headers({ 'x-forwarded-for': '203.0.113.9, 10.0.0.1' }))).toBe('203.0.113.9');
   });
+
+  it('groups shortened IPv6 addresses the same way', () => {
+    const network = (ip: string) => clientIp(new Headers({ 'x-real-ip': ip }));
+    // Two addresses of one /64, written short and long.
+    expect(network('2001:db8::1')).toBe(network('2001:0db8:0:0:ffff::2'));
+    expect(network('2001:db8::1')).not.toBe(network('2001:db8:0:1::1'));
+    expect(network('2001:DB8:1:2::9')).toBe('2001:db8:1:2');
+    // An IPv4 address written as IPv6 is one address, not a network everyone shares.
+    expect(network('::ffff:203.0.113.9')).toBe('203.0.113.9');
+    expect(network('::1')).toBe('0:0:0:0');
+  });
 });
 
 describe('loadList', () => {

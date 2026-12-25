@@ -12,7 +12,10 @@ interface Props {
   ui: Ui;
   f: Fmt;
   title: string;
+  /** The title with the counted part, e.g. "My course (Videos 3 to 20)". */
+  shareTitle: string;
   items: Item[];
+  /** Totals of the counted part, including videos marked watched. */
   totals: Totals;
   speed: number;
   watched: ReadonlySet<string>;
@@ -43,12 +46,12 @@ const ICONS: Record<Network, string> = {
   email: 'M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm.9 2 8.1 6 8.1-6M3 17.5l6.4-5M21 17.5l-6.4-5',
 };
 
-export function ShareExport({ ui, f, title, items, totals, speed, watched, query }: Props) {
+export function ShareExport({ ui, f, title, shareTitle, items, totals, speed, watched, query }: Props) {
   const [copied, setCopied] = useState<'link' | 'summary' | null>(null);
   const fastSpeed = speed === 1 ? 2 : speed;
   const fast = f.dur(atSpeed(totals.seconds, fastSpeed), false);
   const total = f.dur(totals.seconds, false);
-  const text = fill(ui.actions.shareText, { title, total, fast, speed: f.speed(fastSpeed) });
+  const text = fill(ui.actions.shareText, { title: shareTitle, total, fast, speed: f.speed(fastSpeed) });
 
   const url = () => `${window.location.origin}${window.location.pathname}?${query}`;
 
@@ -57,7 +60,7 @@ export function ShareExport({ ui, f, title, items, totals, speed, watched, query
       what === 'link'
         ? url()
         : fill(ui.actions.summary, {
-            title,
+            title: shareTitle,
             count: f.count(ui.plurals.videos, totals.counted),
             total: f.dur(totals.seconds),
             speed: f.speed(fastSpeed),
